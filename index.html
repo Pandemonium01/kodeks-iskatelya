@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Кодекс Искателя — офлайн-справочник D&D 5: классы, расы, заклинания, бестиарий, магические предметы и статьи с dnd.su.">
+<title>Кодекс Искателя — D&D 5</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32 3 59 20 59 44 32 61 5 44 5 20' fill='%23e8b25f' stroke='%231a1410' stroke-width='3'/%3E%3Cpolygon points='32 3 46 32 32 61 18 32' fill='none' stroke='%231a1410' stroke-width='3'/%3E%3Cpath d='M32 3v58M18 32h28' stroke='%231a1410' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/codex/codex.css">
+</head>
+<body class="codex">
+<a class="cx-skip" href="#cx-main">Перейти к содержимому</a>
+<header class="cx-top" id="cx-top">
+  <div class="cx-top-inner">
+    <a class="cx-brand" href="#/" aria-label="Кодекс Искателя — на главную">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><polygon points="32 3 59 20 59 44 32 61 5 44 5 20" fill="currentColor" stroke="none"/><polygon points="32 3 46 32 32 61 18 32" fill="none" stroke="currentColor" stroke-width="2"/><path d="M32 3v58M18 32h46M5 20l13 12M5 44l13-12M59 20L46 32M59 44L46 32" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      <span class="cx-brand-text"><strong>Кодекс Искателя</strong><small>D&amp;D 5 · офлайн</small></span>
+    </a>
+    <nav class="cx-nav" aria-label="Разделы кодекса" id="cx-nav">
+      <a href="#/classes" data-nav="classes">Классы</a>
+      <a href="#/races" data-nav="races">Расы</a>
+      <a href="#/spells" data-nav="spells">Заклинания</a>
+      <a href="#/items" data-nav="items">Предметы</a>
+      <a href="#/bestiary" data-nav="bestiary">Бестиарий</a>
+      <a href="#/articles" data-nav="articles">Статьи</a>
+      <a href="#/tools" data-nav="tools">Инструменты</a>
+      <a href="#/saved" data-nav="saved">Избранное <span class="cx-badge" id="cx-saved-count" hidden>0</span></a>
+    </nav>
+    <div class="cx-top-actions">
+      <button type="button" class="cx-icon-btn" id="cx-search-open" aria-label="Поиск по кодексу (клавиша /)">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <span id="cx-user-slot" class="cx-user-slot"></span>
+      <button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="cx-create-open" aria-label="Создать запись">+ Создать</button>
+      <button type="button" class="cx-icon-btn" id="cx-burger" aria-label="Открыть меню" aria-controls="cx-drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<div class="cx-scrim" id="cx-scrim" hidden></div>
+<aside class="cx-drawer" id="cx-drawer" aria-label="Меню кодекса" aria-hidden="true">
+  <div class="cx-drawer-head">
+    <span>Разделы</span>
+    <button type="button" class="cx-icon-btn" id="cx-drawer-close" aria-label="Закрыть меню">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <nav class="cx-drawer-nav" aria-label="Разделы">
+    <a href="#/" data-nav="home">Главная</a>
+    <a href="#/classes" data-nav="classes">Классы</a>
+    <a href="#/races" data-nav="races">Расы</a>
+    <a href="#/spells" data-nav="spells">Заклинания</a>
+    <a href="#/items" data-nav="items">Магические предметы</a>
+    <a href="#/bestiary" data-nav="bestiary">Бестиарий</a>
+    <a href="#/articles" data-nav="articles">Статьи и гайды</a>
+    <a href="#/tools" data-nav="tools">Инструменты</a>
+    <a href="#/saved" data-nav="saved">Избранное</a>
+    <a href="#/custom" data-nav="custom">Мои записи</a>
+    <a href="legacy-dnd-campaign.html">Старая копия dnd-campaign.ru</a>
+  </nav>
+  <p class="cx-drawer-note">Все данные лежат в этой папке и работают без интернета. Источник — <a href="https://dnd.su/" target="_blank" rel="noopener">dnd.su</a>.</p>
+</aside>
+<main class="cx-main" id="cx-main" tabindex="-1">
+  <div class="cx-loading" id="cx-loading" role="status" aria-live="polite">
+    <div class="cx-loading-mark" aria-hidden="true"></div>
+    <p>Открываю страницу кодекса…</p>
+    <noscript><p>Для работы кодекса нужен JavaScript. Включите его и обновите страницу.</p></noscript>
+  </div>
+</main>
+<footer class="cx-foot">
+  <div class="cx-foot-inner">
+    <div><strong>Кодекс Искателя</strong> — офлайн-справочник D&amp;D 5 на данных <a href="https://dnd.su/" target="_blank" rel="noopener">dnd.su</a></div>
+    <div class="cx-foot-links"><a href="#/tools">Инструменты</a><a href="#/saved">Избранное</a><a href="legacy-dnd-campaign.html">Копия dnd-campaign.ru</a></div>
+  </div>
+</footer>
+<div class="cx-search" id="cx-search" role="dialog" aria-modal="true" aria-label="Поиск по кодексу" hidden>
+  <div class="cx-search-panel">
+    <div class="cx-search-bar">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input type="search" id="cx-search-input" placeholder="Имя, заклинание, монстр, предмет, статья…" autocomplete="off" spellcheck="false" aria-label="Поиск по кодексу">
+      <button type="button" class="cx-search-close" id="cx-search-close" aria-label="Закрыть поиск">Esc</button>
+    </div>
+    <div class="cx-search-results" id="cx-search-results" role="listbox" aria-label="Результаты поиска"></div>
+    <div class="cx-search-foot" id="cx-search-foot">Начните вводить название или описание. Подсказка: ↑ ↓ выбрать, Enter открыть.</div>
+  </div>
+</div>
+<div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
+<div class="cx-modal-backdrop" id="cx-custom-modal" hidden>
+  <div class="cx-modal" role="dialog" aria-modal="true" aria-labelledby="cx-custom-modal-title">
+    <h2 id="cx-custom-modal-title">Создать запись</h2>
+    <p class="cx-modal-sub">Раса, класс, предмет, заклинание или существо — появится в разделе «Мои записи» и будет доступно игрокам.</p>
+    <button type="button" class="cx-icon-btn cx-modal-close" id="cx-custom-modal-close" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <form id="cx-custom-form" class="cx-form" novalidate>
+      <input type="hidden" name="id" id="cx-custom-id">
+      <label class="cx-field"><span>Тип записи</span>
+        <select name="type" id="cx-custom-type" required>
+          <option value="race">Раса</option>
+          <option value="class">Класс</option>
+          <option value="item">Предмет</option>
+          <option value="spell">Заклинание</option>
+          <option value="monster">Существо</option>
+        </select>
+      </label>
+      <label class="cx-field"><span>Название</span><input type="text" name="title" id="cx-custom-title" maxlength="80" placeholder="Название" required></label>
+      <label class="cx-field"><span>Подзаголовок</span><input type="text" name="subtitle" id="cx-custom-subtitle" maxlength="120" placeholder="Например, свой Homebrew"></label>
+      <div class="cx-custom-type-fields" id="cx-custom-type-fields"></div>
+      <label class="cx-field"><span>Описание</span><textarea name="description" id="cx-custom-desc" rows="4" maxlength="1200" placeholder="Описание записи — черты, механика, lore…"></textarea></label>
+      <div class="cx-form-foot">
+        <button type="submit" class="cx-btn cx-btn-primary" id="cx-custom-submit">Сохранить</button>
+        <button type="button" class="cx-btn cx-btn-ghost" id="cx-custom-cancel">Отмена</button>
+        <span class="cx-hint" id="cx-custom-status"></span>
+      </div>
+    </form>
+  </div>
+</div>
+<script src="data/custom-content.js" defer></script>
+<script src="assets/codex/api.js" defer></script>
+<script src="assets/codex/site.js" defer></script>
+<script src="assets/codex/codex.js" defer></script>
+</body>
+</html>

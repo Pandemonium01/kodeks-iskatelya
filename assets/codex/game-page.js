@@ -1,0 +1,262 @@
+(function () {
+  'use strict';
+  var API = window.CX_API;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '' };
+  var lobby = $('#game-lobby'), roomView = $('#game-room');
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toast(msg) { var t = $('#cx-toast'); if (!t) return; t.textContent = msg; t.classList.add('is-visible'); clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('is-visible'); }, 3000); }
+  function timeStr(t) { try { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); } catch (e) { return ''; } }
+  function sgn(n) { return (n == null ? '—' : (n >= 0 ? '+' : '') + n); }
+  function heroHpVal(h) { return Math.max(1, parseInt(h.hp, 10) || 1); }
+
+  function wsUrl() {
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + location.host + '/ws';
+  }
+
+  function connect() {
+    if (!API.online()) { showOffline(); return; }
+    if (!state.me || state.me.guest) { showLoginRequired(); return; }
+    hideOffline();
+    try { state.ws = new WebSocket(wsUrl()); } catch (e) { showOffline('Не удалось открыть WebSocket.'); return; }
+    state.ws.onopen = function () {
+      state.wsOpen = true; state.connectedOnce = true; state.reconnectAttempts = 0;
+      send({ type: 'auth', token: API.token(), roomId: state.wantRoom || undefined });
+    };
+    state.ws.onmessage = function (ev) {
+      var msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      handle(msg);
+    };
+    state.ws.onclose = function () {
+      state.wsOpen = false;
+      if (!state.connectedOnce) { showOffline('Сервер игрового стола недоступен. Запустите start.bat или node server.js.'); return; }
+      if (API.token()) {
+        state.reconnectAttempts++;
+        $('#ws-status') && ($('#ws-status').textContent = 'Связь потеряна, переподключаюсь…');
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = setTimeout(connect, Math.min(5000, 800 * state.reconnectAttempts));
+      }
+    };
+    state.ws.onerror = function () {};
+  }
+
+  function send(obj) {
+    if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
+    toast('Нет соединения с игровым столом. Подождите секунду…');
+    return false;
+  }
+
+  function showOffline(msg) {
+    var el = $('#game-offline'); if (!el) return;
+    el.hidden = false;
+    el.innerHTML = '<span>' + esc(msg || (API.online() ? 'Игровой стол доступен после входа в аккаунт.' : 'Страница открыта как файл. Запустите start.bat (или node server.js) и откройте http://127.0.0.1:3000/game.html — тогда заработает мультиплеер.')) + '</span>' + (API.online() ? '<a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('game.html') + '">Войти</a>' : '<span class="cx-pill">Нужен сервер</span>');
+  }
+  function hideOffline() { var el = $('#game-offline'); if (el) el.hidden = true; }
+  function showLoginRequired() { showOffline('Чтобы создавать комнаты и играть с друзьями, войдите в аккаунт.'); lobby.hidden = false; roomView.hidden = true; }
+
+  function handle(msg) {
+    switch (msg.type) {
+      case 'hello': state.rooms = msg.rooms || []; renderLobby(); break;
+      case 'auth_ok':
+        state.authed = !!msg.user; state.me = msg.user || state.me;
+        if (msg.rooms) { state.rooms = msg.rooms; renderLobby(); }
+        if (!state.authed) { showLoginRequired(); break; }
+        if (state.room) { /* уже в комнате */ }
+        break;
+      case 'room_list': state.rooms = msg.rooms || []; if (!state.room) renderLobby(); break;
+      case 'room_created':
+        state.wantRoom = msg.roomId;
+        break;
+      case 'room_state':
+        state.room = msg.room;
+        if (state.wantRoom && msg.room.id === state.wantRoom) state.wantRoom = null;
+        if (state.me && msg.room.id) { state.wantRoom = msg.room.id; }
+        try { history.replaceState(null, '', 'game.html?room=' + encodeURIComponent(msg.room.id)); } catch (e) {}
+        renderRoom();
+        break;
+      case 'kicked':
+        state.room = null; state.wantRoom = null;
+        try { history.replaceState(null, '', 'game.html'); } catch (e) {}
+        renderLobby(); toast('Вас исключили из комнаты.'); break;
+      case 'error':
+        toast(msg.message || 'Ошибка'); if (!state.room) { var m = $('#join-code-msg'); if (m) m.textContent = msg.message || ''; var cm = $('#create-room-msg'); if (cm) cm.textContent = msg.message || ''; }
+        break;
+      case 'room_list_update': state.rooms = msg.rooms || []; if (!state.room) renderLobby(); break;
+    }
+  }
+
+  // ---------- Лобби ----------
+  function renderLobby() {
+    if (state.room) return;
+    lobby.hidden = false; roomView.hidden = true;
+    var host = $('#room-list'); if (!host) return;
+    if (!state.authed) {
+      if (API.online() && (!state.me || state.me.guest)) { /* гость увидит кнопку входа выше */ }
+    }
+    if (!state.rooms.length) {
+      host.innerHTML = '<div class="cx-empty" style="padding:20px 8px"><p style="margin:0">Открытых комнат пока нет. Создайте первую — друзья увидят её в этом списке.</p></div>';
+      return;
+    }
+    host.innerHTML = state.rooms.map(function (r) {
+      return '<div class="cx-room-row"><div><strong>' + esc(r.name) + '</strong><small>' + esc(r.system || 'D&D 5e') + ' · мастер ' + esc(r.gmName) + ' · ' + r.online + ' онлайн из ' + r.members + '</small></div><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" data-join="' + esc(r.id) + '">Войти</button></div>';
+    }).join('');
+    $$('[data-join]', host).forEach(function (b) { b.addEventListener('click', function () { joinRoom(b.getAttribute('data-join')); }); });
+  }
+
+  function joinRoom(id, code) {
+    if (!state.authed) { showLoginRequired(); return; }
+    state.wantRoom = String(id).trim();
+    send({ type: 'join_room', roomId: state.wantRoom, inviteCode: code || '' });
+  }
+
+  function bindLobby() {
+    $('#rooms-refresh').addEventListener('click', function () { if (state.authed) send({ type: 'room_list' }); else connect(); });
+    var cf = $('#create-room-form');
+    cf.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!state.authed) { showLoginRequired(); return; }
+      var name = (cf.elements.name.value || '').trim();
+      if (name.length < 2) { $('#create-room-msg').textContent = 'Введите название комнаты — минимум 2 символа.'; return; }
+      $('#create-room-msg').textContent = '';
+      if (send({ type: 'create_room', name: name, system: cf.elements.system.value, isOpen: cf.elements.isOpen.value === '1' })) cf.elements.name.value = '';
+    });
+    var jf = $('#join-code-form');
+    jf.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var code = (jf.elements.code.value || '').trim();
+      if (!code) { $('#join-code-msg').textContent = 'Введите код приглашения или ID комнаты.'; return; }
+      $('#join-code-msg').textContent = '';
+      joinRoom(code, code);
+    });
+  }
+
+  // ---------- Комната ----------
+  function renderRoom() {
+    var room = state.room; if (!room) return;
+    lobby.hidden = true; roomView.hidden = false;
+    var meId = state.me && state.me.id;
+    var myMember = room.members.filter(function (m) { return m.id === meId; })[0];
+    var isGm = !!(myMember && myMember.role === 'gm');
+    var turnItem = room.combat.filter(function (c) { return c.id === room.turn; })[0];
+    var combatHtml = room.combat.length ? room.combat.map(function (c) {
+      var pct = Math.round(c.hp / c.maxHp * 100);
+      return '<li class="cx-combat-item' + (room.turn === c.id ? ' is-turn' : '') + '">' +
+        '<div class="cx-combat-head"><strong>' + esc(c.name) + (room.turn === c.id ? ' <span class="cx-pill cx-pill-gold">ход</span>' : '') + '</strong><span class="cx-combat-init">иниц. ' + (c.init == null ? '—' : c.init) + '</span></div>' +
+        '<div class="cx-hpbar"><i class="' + (pct <= 35 ? 'low' : '') + '" style="width:' + Math.max(0, pct) + '%"></i></div>' +
+        '<div class="cx-combat-sub"><span>HP ' + c.hp + ' / ' + c.maxHp + '</span><span class="cx-mini-actions">' +
+          '<button type="button" class="cx-mini-btn" data-cact="dmg" data-cid="' + c.id + '">− урон</button>' +
+          '<button type="button" class="cx-mini-btn" data-cact="heal" data-cid="' + c.id + '">+ лечение</button>' +
+          '<button type="button" class="cx-mini-btn" data-cact="init" data-cid="' + c.id + '">d20 иниц.</button>' +
+          '<button type="button" class="cx-mini-btn danger" data-cact="remove" data-cid="' + c.id + '">×</button>' +
+        '</span></div></li>';
+    }).join('') : '<li class="cx-empty" style="padding:14px 6px">Бой ещё не начат. Добавьте героев и монстров ниже.</li>';
+
+    var logHtml = room.log.length ? room.log.slice().reverse().map(function (l) {
+      return '<div class="cx-log-line ' + esc(l.kind || '') + '"><small>' + timeStr(l.t) + (l.kind === 'chat' && l.by ? ' · ' + esc(l.by) : '') + '</small>' + esc(l.text) + '</div>';
+    }).join('') : '<div class="cx-empty" style="padding:14px 6px">Журнал пуст. Бросьте кубик или напишите в чат.</div>';
+
+    var membersHtml = room.members.map(function (m) {
+      return '<li><span class="cx-dot' + (m.online ? ' on' : '') + '" title="' + (m.online ? 'онлайн' : 'офлайн') + '"></span><span class="name">' + esc(m.name) + '</span>' + (m.role === 'gm' ? '<span class="cx-pill cx-pill-gold">мастер</span>' : '') + (isGm && m.role !== 'gm' ? '<button type="button" class="cx-mini-btn danger" data-kick="' + esc(m.id) + '" title="Исключить">×</button>' : '') + '</li>';
+    }).join('');
+
+    var heroOpts = state.heroes.length ? state.heroes.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' · ' + esc(h.cls) + ' · ' + h.level + ' ур. (HP ' + h.hp + ', AC ' + h.ac + ')</option>'; }).join('') : '<option value="">Нет сохранённых героев</option>';
+
+    roomView.innerHTML =
+      '<div class="cx-paper cx-room-title">' +
+        '<div><h1>' + esc(room.name) + '</h1><p>' + esc(room.system || 'D&D 5e') + ' · мастер ' + esc(room.gmName) + ' · код приглашения <span class="cx-invite-code" id="invite-code">' + esc(room.inviteCode) + '</span> <button type="button" class="cx-mini-btn" id="copy-invite">копировать</button></p></div>' +
+        '<div class="cx-game-topbar"><span class="cx-pill ' + (state.wsOpen ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status">' + (state.wsOpen ? 'на связи' : 'переподключение…') + '</span><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
+      '</div>' +
+      '<div class="cx-game-wrap" style="margin-top:14px">' +
+        '<div class="cx-game-col">' +
+          '<section class="cx-paper cx-game-card"><h3>Участники <span class="cx-pill">' + room.members.length + '</span></h3><ul class="cx-member-list">' + membersHtml + '</ul></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Мой герой</h3><div class="cx-field"><span>Выберите из сохранённых</span><select id="hero-pick">' + heroOpts + '</select></div><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="add-my-hero" ' + (state.heroes.length ? '' : 'disabled') + '>Добавить в бой</button><a class="cx-btn cx-btn-ghost cx-btn-sm" href="characters.html">Создать героя</a></div><p class="cx-hint" style="margin:8px 0 0">Герой появится в списке инициативы с вашими HP. Инициативу можно бросить кнопкой «d20 иниц.».</p></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников</span></div></section>' +
+        '</div>' +
+        '<div class="cx-game-col cx-game-main">' +
+          '<section class="cx-paper cx-game-card"><h3>Бой и инициатива ' + (turnItem ? '<span class="cx-pill cx-pill-gold">Раунд ' + (room.round || 1) + ' · ход: ' + esc(turnItem.name) + '</span>' : '') + '</h3>' +
+            '<ul class="cx-combat-list" id="combat-list">' + combatHtml + '</ul>' +
+            '<form class="cx-add-row" id="combat-add-form" novalidate><label class="cx-field"><span>Имя</span><input type="text" name="name" maxlength="40" placeholder="Гоблин-лучник" autocomplete="off"></label><label class="cx-field"><span>HP</span><input type="number" name="hp" min="1" max="999" value="10"></label><label class="cx-field"><span>Иниц.</span><input type="number" name="init" min="-10" max="50" placeholder="—"></label><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Добавить</button></form>' +
+            '<div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="next-turn" ' + (room.combat.length ? '' : 'disabled') + '>Следующий ход →</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="reset-combat" ' + (room.combat.length ? '' : 'disabled') + '>Сбросить бой</button></div>' +
+          '</section>' +
+          '<section class="cx-paper cx-game-card"><h3>Кубики</h3><div class="cx-dice-inline" role="group" aria-label="Быстрые броски">' + [4, 6, 8, 10, 12, 20, 100].map(function (d) { return '<button type="button" data-roll="1d' + d + '">d' + d + '</button>'; }).join('') + '</div><form id="dice-form" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><input type="text" class="cx-input" id="dice-expr" placeholder="Своя формула: 2d6+3" maxlength="20" style="flex:1 1 150px;text-transform:lowercase" aria-label="Формула броска"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Бросить</button></form></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
+        '</div>' +
+        '<div class="cx-game-col">' +
+          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату и присылает код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу.</p></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Быстрые правила</h3><ul class="cx-related-grid" style="grid-template-columns:1fr;list-style:none;padding:0;margin:0"><li class="cx-related-item">Атака: d20 + бонус атаки против AC<small>Например, +5 против AC 13 — успех на 8+</small></li><li class="cx-related-item">Урон: кость оружия + модификатор<small>Крит на 20 удваивает кости урона</small></li><li class="cx-related-item">Спасбросок: d20 + модификатор против СЛ<small>СЛ = 8 + мастерство + характеристика</small></li></ul></section>' +
+        '</div>' +
+      '</div>';
+
+    bindRoom(room, isGm);
+  }
+
+  function bindRoom(room, isGm) {
+    var code = $('#invite-code');
+    var copy = $('#copy-invite');
+    if (copy) copy.addEventListener('click', function () {
+      var text = room.inviteCode || room.id;
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('Код приглашения скопирован: ' + text); }, function () { toast('Код приглашения: ' + text); });
+      else toast('Код приглашения: ' + text);
+    });
+    $('#leave-room').addEventListener('click', function () { send({ type: 'leave_room' }); state.room = null; state.wantRoom = null; try { history.replaceState(null, '', 'game.html'); } catch (e) {} renderLobby(); });
+    $$('[data-kick]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('Исключить игрока из комнаты?')) send({ type: 'kick', userId: b.getAttribute('data-kick') }); }); });
+    $$('[data-cact]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-cid'), act = b.getAttribute('data-cact');
+        if (act === 'remove') { send({ type: 'combat_remove', id: id }); return; }
+        if (act === 'init') { send({ type: 'combat_init', id: id }); return; }
+        var raw = prompt(act === 'dmg' ? 'Сколько урона?' : 'Сколько лечить HP?', '5');
+        if (raw === null) return;
+        var amount = parseInt(raw, 10); if (!isFinite(amount) || amount < 0) { toast('Введите число'); return; }
+        send({ type: act === 'dmg' ? 'combat_damage' : 'combat_heal', id: id, amount: amount });
+      });
+    });
+    var addForm = $('#combat-add-form');
+    addForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var name = (addForm.elements.name.value || '').trim();
+      if (!name) { addForm.elements.name.focus(); return; }
+      var hp = parseInt(addForm.elements.hp.value, 10) || 10;
+      var init = addForm.elements.init.value === '' ? null : parseInt(addForm.elements.init.value, 10);
+      send({ type: 'combat_add', name: name, hp: hp, init: init });
+      addForm.elements.name.value = ''; addForm.elements.init.value = '';
+    });
+    var next = $('#next-turn'); if (next) next.addEventListener('click', function () { send({ type: 'combat_next' }); });
+    var reset = $('#reset-combat'); if (reset) reset.addEventListener('click', function () { if (confirm('Завершить бой и очистить список?')) send({ type: 'combat_reset' }); });
+    var diceForm = $('#dice-form');
+    diceForm.addEventListener('submit', function (e) { e.preventDefault(); var expr = (diceForm.elements['dice-expr'] && diceForm.elements['dice-expr'].value || $('#dice-expr').value || '').trim(); if (!expr) return; send({ type: 'dice', expr: expr }); $('#dice-expr').value = ''; });
+    $$('[data-roll]').forEach(function (b) { b.addEventListener('click', function () { send({ type: 'dice', expr: b.getAttribute('data-roll') }); }); });
+    var chatForm = $('#chat-form');
+    chatForm.addEventListener('submit', function (e) { e.preventDefault(); var text = (chatForm.elements.text.value || '').trim(); if (!text) return; send({ type: 'chat', text: text }); chatForm.elements.text.value = ''; });
+    var addHero = $('#add-my-hero');
+    if (addHero) addHero.addEventListener('click', function () {
+      var id = $('#hero-pick').value; var h = state.heroes.filter(function (x) { return x.id === id; })[0]; if (!h) { toast('Сначала создайте героя'); return; }
+      send({ type: 'combat_add', name: h.name + ' (' + h.cls + ')', hp: heroHpVal(h), init: null });
+      toast('Герой добавлен в бой. Бросьте ему инициативу кнопкой d20.');
+    });
+    var saveNotes = $('#save-notes'); if (saveNotes) saveNotes.addEventListener('click', function () { send({ type: 'notes', notes: $('#room-notes').value }); toast('Заметки отправлены'); });
+    var log = $('#room-log'); if (log) log.scrollTop = 0;
+  }
+
+  async function loadHeroes() {
+    if (!API.online()) { state.heroes = []; return; }
+    if (!state.me || state.me.guest) { state.heroes = []; renderRoom(); return; }
+    try { var data = await API.get('/api/characters'); state.heroes = data.characters || []; } catch (e) { state.heroes = []; }
+    renderRoom();
+  }
+
+  async function init() {
+    bindLobby();
+    var q = new URLSearchParams(location.search);
+    var roomParam = q.get('room');
+    await loadHeroes();
+    if (API.online() && !API.user()) { showLoginRequired(); return; }
+    connect();
+    if (roomParam && state.me) state.wantRoom = roomParam;
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

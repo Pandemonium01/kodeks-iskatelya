@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Онлайн-стол Кодекса Искателя: комнаты для игры в D&D, инициатива, броски, кубики и журнал в реальном времени.">
+<title>Игровой стол — Кодекс Искателя</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32 3 59 20 59 44 32 61 5 44 5 20' fill='%23e8b25f' stroke='%231a1410' stroke-width='3'/%3E%3Cpolygon points='32 3 46 32 32 61 18 32' fill='none' stroke='%231a1410' stroke-width='3'/%3E%3Cpath d='M32 3v58M18 32h28' stroke='%231a1410' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/codex/codex.css">
+</head>
+<body class="codex">
+<a class="cx-skip" href="#cx-main">Перейти к содержимому</a>
+<header class="cx-top">
+  <div class="cx-top-inner">
+    <a class="cx-brand" href="index.html" aria-label="Кодекс Искателя — на главную">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><polygon points="32 3 59 20 59 44 32 61 5 44 5 20" fill="currentColor" stroke="none"/><polygon points="32 3 46 32 32 61 18 32" fill="none" stroke="currentColor" stroke-width="2"/><path d="M32 3v58M18 32h46M5 20l13 12M5 44l13-12M59 20L46 32M59 44L46 32" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      <span class="cx-brand-text"><strong>Кодекс Искателя</strong><small>D&amp;D 5 · онлайн</small></span>
+    </a>
+    <nav class="cx-nav" aria-label="Разделы">
+      <a href="index.html#/classes">Классы</a>
+      <a href="index.html#/races">Расы</a>
+      <a href="index.html#/spells">Заклинания</a>
+      <a href="index.html#/bestiary">Бестиарий</a>
+      <a href="characters.html">Персонажи</a>
+      <a href="game.html" class="is-active" aria-current="page">Игровой стол</a>
+    </nav>
+    <div class="cx-top-actions"><span id="cx-user-slot"></span></div>
+  </div>
+</header>
+<main class="cx-main" id="cx-main">
+  <div id="game-offline" class="cx-guest-note" hidden></div>
+  <div id="game-lobby">
+    <div class="cx-paper cx-page-head">
+      <div>
+        <h1>Игровой стол</h1>
+        <p>Созовите друзей в комнату: общая инициатива, броски кубиков, чат и журнал ходов обновляются у всех участников одновременно. Один из игроков становится мастером и создаёт комнату.</p>
+      </div>
+    </div>
+    <div class="cx-lobby-grid">
+      <section class="cx-paper cx-form-card" aria-labelledby="create-room-title">
+        <h2 id="create-room-title">Новая комната</h2>
+        <form id="create-room-form" novalidate>
+          <div class="cx-form-grid">
+            <label class="cx-field span2"><span>Название кампании</span><input type="text" name="name" maxlength="40" placeholder="Например, Зеркало Лориэна" autocomplete="off"></label>
+            <label class="cx-field"><span>Система</span><select name="system"><option>D&amp;D 5e</option><option>D&amp;D 5.5e (2024)</option><option>Homebrew</option></select></label>
+            <label class="cx-field"><span>Доступ</span><select name="isOpen"><option value="1">Открытая — видна в списке</option><option value="0">Закрытая — по коду приглашения</option></select></label>
+          </div>
+          <p class="cx-form-msg" id="create-room-msg" role="alert"></p>
+          <div class="cx-form-foot"><button type="submit" class="cx-btn cx-btn-primary">Создать комнату</button><span class="cx-hint">Вы станете мастером этой комнаты.</span></div>
+        </form>
+        <hr style="border:0;border-top:1px solid var(--line-2);margin:18px 0">
+        <h2>Присоединиться по коду</h2>
+        <form id="join-code-form" novalidate style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+          <label class="cx-field" style="flex:1 1 160px"><span>Код приглашения</span><input type="text" name="code" maxlength="24" placeholder="Например, A1B2C3 или ID комнаты" autocomplete="off" style="text-transform:uppercase"></label>
+          <button type="submit" class="cx-btn cx-btn-dark">Войти в комнату</button>
+        </form>
+        <p class="cx-form-msg" id="join-code-msg" role="alert"></p>
+      </section>
+      <section class="cx-paper cx-form-card" aria-labelledby="rooms-title">
+        <h2 id="rooms-title">Открытые комнаты</h2>
+        <p class="cx-hint" style="margin:0 0 10px">Обновляются в реальном времени. Закрытые комнаты доступны только по коду приглашения от мастера.</p>
+        <div class="cx-room-list" id="room-list" aria-live="polite"><div class="cx-empty" style="padding:20px 8px">Подключаюсь к серверу…</div></div>
+        <div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="rooms-refresh">Обновить список</button></div>
+      </section>
+    </div>
+  </div>
+  <div id="game-room" hidden></div>
+</main>
+<footer class="cx-foot">
+  <div class="cx-foot-inner">
+    <div><strong>Кодекс Искателя</strong> — офлайн-справочник и онлайн-стол D&amp;D 5</div>
+    <div class="cx-foot-links"><a href="index.html">Кодекс</a><a href="characters.html">Персонажи</a><a href="legacy-dnd-campaign.html">Старая копия dnd-campaign.ru</a></div>
+  </div>
+</footer>
+<div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
+<script src="assets/codex/api.js"></script>
+<script src="assets/codex/site.js"></script>
+<script src="assets/codex/game-page.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "counts": {
+    "classes": 16,
+    "classesHb": 12,
+    "races": 84,
+    "racesHb": 43,
+    "spells": 564,
+    "spellsHb": 1675,
+    "items": 1015,
+    "itemsHb": 1170,
+    "bestiary": 3529,
+    "bestiaryHb": 609,
+    "articles": 275,
+    "guides": 5,
+    "total": 5483
+  },
+  "generated": "2026-12-23",
+  "source": "https://dnd.su/"
+}

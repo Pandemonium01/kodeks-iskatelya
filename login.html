@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Войти в Кодекс Искателя или создать аккаунт, чтобы создавать персонажей и играть в D&D онлайн.">
+<title>Вход — Кодекс Искателя</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32 3 59 20 59 44 32 61 5 44 5 20' fill='%23e8b25f' stroke='%231a1410' stroke-width='3'/%3E%3Cpolygon points='32 3 46 32 32 61 18 32' fill='none' stroke='%231a1410' stroke-width='3'/%3E%3Cpath d='M32 3v58M18 32h28' stroke='%231a1410' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/codex/codex.css">
+</head>
+<body class="codex">
+<a class="cx-skip" href="#cx-main">Перейти к содержимому</a>
+<header class="cx-top">
+  <div class="cx-top-inner">
+    <a class="cx-brand" href="index.html" aria-label="Кодекс Искателя — на главную">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><polygon points="32 3 59 20 59 44 32 61 5 44 5 20" fill="currentColor" stroke="none"/><polygon points="32 3 46 32 32 61 18 32" fill="none" stroke="currentColor" stroke-width="2"/><path d="M32 3v58M18 32h46M5 20l13 12M5 44l13-12M59 20L46 32M59 44L46 32" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      <span class="cx-brand-text"><strong>Кодекс Искателя</strong><small>D&amp;D 5 · онлайн</small></span>
+    </a>
+    <nav class="cx-nav" aria-label="Разделы">
+      <a href="index.html#/classes">Классы</a>
+      <a href="index.html#/races">Расы</a>
+      <a href="index.html#/spells">Заклинания</a>
+      <a href="index.html#/bestiary">Бестиарий</a>
+      <a href="characters.html">Персонажи</a>
+      <a href="game.html">Игровой стол</a>
+    </nav>
+  </div>
+</header>
+<main class="cx-main" id="cx-main">
+  <div class="cx-auth-wrap">
+    <section class="cx-paper cx-auth-art" aria-hidden="true">
+      <div class="cx-auth-art-inner">
+        <div class="cx-eyebrow">Вход в игру</div>
+        <h1>Соберите героя. Созовите друзей.</h1>
+        <p>Аккаунт открывает конструктор персонажей, весёлый онлайн-стол и собственное творчество: свои расы, классы, предметы, заклинания и монстров.</p>
+        <ul class="cx-auth-list">
+          <li>Герой считается автоматически: раса, класс, мультикласс, характеристики, HP и AC.</li>
+          <li>Комнаты для игры: инициатива, броски, кубики и журнал — всё синхронно у всех за столом.</li>
+          <li>Свои расы, предметы, заклинания, классы и бестиарий видны в кодексе.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="cx-paper cx-auth-card" aria-label="Вход или регистрация">
+      <div class="cx-auth-tabs" role="tablist" aria-label="Вход или регистрация">
+        <button type="button" role="tab" id="tab-login" aria-selected="true" aria-controls="panel-login" class="is-active">Вход</button>
+        <button type="button" role="tab" id="tab-register" aria-selected="false" aria-controls="panel-register">Регистрация</button>
+      </div>
+      <form id="auth-form" novalidate>
+        <div class="cx-auth-fields" id="fields-login">
+          <label class="cx-field"><span>Логин или почта</span><input type="text" name="login" autocomplete="username" placeholder="Логин или email" required></label>
+          <label class="cx-field"><span>Пароль</span><input type="password" name="password" autocomplete="current-password" placeholder="Пароль" required></label>
+        </div>
+        <div class="cx-auth-fields" id="fields-register" hidden>
+          <label class="cx-field"><span>Логин</span><input type="text" name="login" autocomplete="username" placeholder="От 3 до 24 латинских букв и цифр" maxlength="24"></label>
+          <label class="cx-field"><span>Имя для игры</span><input type="text" name="displayName" autocomplete="nickname" placeholder="Как вас звать за столом" maxlength="28"></label>
+          <label class="cx-field"><span>Почта</span><input type="email" name="email" autocomplete="email" placeholder="name@example.com" maxlength="64"></label>
+          <label class="cx-field"><span>Пароль</span><input type="password" name="password" autocomplete="new-password" placeholder="Минимум 6 символов" minlength="6"></label>
+          <label class="cx-field"><span>Повторите пароль</span><input type="password" name="password2" autocomplete="new-password" placeholder="Ещё раз"></label>
+        </div>
+        <p class="cx-auth-error" id="auth-error" role="alert" aria-live="assertive"></p>
+        <button type="submit" class="cx-btn cx-btn-primary cx-btn-wide" id="auth-submit">Войти</button>
+      </form>
+      <div class="cx-auth-alt">
+        <button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="auth-guest">Войти гостем</button>
+        <span class="cx-hint">Гость играет, но без сохранения героев и своих записей.</span>
+      </div>
+      <p class="cx-auth-offline" id="auth-offline" hidden>Сервер не запущен. Запустите <code>start.bat</code> или <code>node server.js</code> в папке копии.</p>
+    </section>
+  </div>
+</main>
+<footer class="cx-foot">
+  <div class="cx-foot-inner">
+    <div><strong>Кодекс Искателя</strong> — офлайн-справочник и онлайн-стол D&amp;D 5</div>
+    <div class="cx-foot-links"><a href="index.html">Кодекс</a><a href="game.html">Игровой стол</a><a href="legacy-dnd-campaign.html">Старая копия dnd-campaign.ru</a></div>
+  </div>
+</footer>
+<div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
+<script src="assets/codex/auth.js" defer></script>
+</body>
+</html>

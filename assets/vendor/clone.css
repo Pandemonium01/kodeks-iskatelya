@@ -1,0 +1,154 @@
+/* Локальные стили копии dnd-campaign.ru: только то, что заменяет Angular-рантайм. */
+
+/* Исходное состояние баннера на SRD-страницах: он добавляется после инициализации Angular,
+   поэтому до скрытия он не должен влиять на вёрстку. */
+app-create-character-banner[data-clone-banner="1"]:empty { display: none; }
+
+/* Баннер заполняется локальным HTML, поэтому не показываем пустой контейнер до инициализации. */
+html:not(.clone-ready) .app-notification { visibility: visible; }
+
+/* Плавные переходы для сворачиваемого меню. */
+html.clone-ready .app-layout-drawer { transition: width .25s cubic-bezier(.25,.8,.25,1); }
+html.clone-ready .app-layout-content { transition: margin-left .25s cubic-bezier(.25,.8,.25,1); }
+
+/* Тема в копии переключается атрибутом на html. На случай, если атрибут не выставлен, остаётся тёмная. */
+html[theme="light"] .app-layout-drawer { box-shadow: 0 3px 3px -2px rgba(0,0,0,.2), 0 3px 4px rgba(0,0,0,.14), 0 1px 8px rgba(0,0,0,.12); }
+
+/* Ширина содержимого при сворачиваемом меню (оригинал делает это через margin-left). */
+html.clone-ready .app-layout-content { min-width: 0; }
+
+/* Карточки персонажей в копии некликабельны (в оригинале они открывают лист персонажа по клику). */
+html.clone-ready app-character-card .app-entity-card { cursor: default; }
+
+/* Индикатор загрузки из SSR не нужен. */
+html.clone-ready .loading-bar { display: none; }
+
+/* Поиск на странице предметов: пустое состояние управляется скриптом. */
+.clone-items-empty { display: none; }
+.clone-no-results .clone-items-empty { display: block; }
+.clone-no-results .app-grouped-list-container > :not(.clone-items-empty) { display: none; }
+
+/* Возвращаем расположение сайдбара из inline-стилей оригинала (их удаляет очистка <style> при сборке). */
+.mat-drawer-container { position: relative; display: block; z-index: 1; overflow: hidden; }
+.mat-drawer { position: absolute; top: 0; bottom: 0; left: 0; z-index: 3; display: block; box-sizing: border-box; overflow-y: auto; outline: 0; transform: translate3d(-100%, 0, 0); }
+.mat-drawer.mat-drawer-side { z-index: 2; transform: translate3d(-100%, 0, 0); }
+.mat-drawer.mat-drawer-opened { transform: none; }
+.mat-drawer:not(.mat-drawer-opened):not(.mat-drawer-animating) .mat-drawer-inner-container { display: none; }
+.mat-drawer-inner-container { position: relative; z-index: 1; height: 100%; overflow: auto; -webkit-overflow-scrolling: touch; }
+.mat-drawer-content { position: relative; z-index: 1; display: block; height: 100%; overflow: auto; }
+.mat-drawer.mat-drawer-over { position: absolute; transform: translate3d(-100%, 0, 0); }
+.mat-drawer.mat-drawer-over.mat-drawer-opened { transform: none; }
+.mat-drawer-container.mat-drawer-container-has-open { overflow: hidden; }
+.mat-drawer-backdrop { top: 0; left: 0; right: 0; bottom: 0; position: absolute; display: block; z-index: 3; visibility: hidden; }
+.mat-drawer-backdrop.mat-drawer-shown { visibility: visible; }
+.mat-drawer-transition .mat-drawer-backdrop { transition-duration: 400ms; transition-timing-function: cubic-bezier(0.25, 0.8, 0.25, 1); transition-property: background-color, visibility; }
+@media (forced-colors: active) { .mat-drawer-backdrop { opacity: 0.5; } }
+.mat-drawer.mat-drawer-end { right: 0; left: auto; transform: translate3d(100%, 0, 0); }
+
+/* --- Кнопки шапки, добавленные скриптом --- */
+.clone-header-buttons { display: inline-flex; align-items: center; }
+.clone-open-menu { display: none; }
+@media (max-width: 991px) { .clone-open-menu { display: inline-flex; align-items: center; justify-content: center; } }
+
+/* --- Тост --- */
+.clone-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(12px);
+  max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 8px;
+  background: #323232; color: #fff; font: 500 14px/1.4 'Roboto Flex', sans-serif;
+  box-shadow: 0 6px 24px rgba(0,0,0,.45); z-index: 5000; opacity: 0; pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease; text-align: center;
+}
+.clone-toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* --- Модальные окна --- */
+body.clone-modal-open { overflow: hidden; }
+.clone-modal-backdrop {
+  position: fixed; inset: 0; z-index: 4000; display: flex; align-items: flex-start; justify-content: center;
+  padding: 24px 16px; overflow-y: auto; background: rgba(0,0,0,.68);
+}
+.clone-modal {
+  position: relative; width: min(720px, 100%); margin: auto; padding: 26px 26px 22px;
+  background: var(--mat-sys-surface-container-low, #1a1c1c); color: var(--mat-sys-on-surface, #fff);
+  border: 1px solid var(--mat-sys-outline, rgba(255,255,255,.12)); border-radius: 20px;
+  box-shadow: 0 18px 60px rgba(0,0,0,.55); font-family: 'Roboto Flex', sans-serif; font-size: 14px; line-height: 1.45;
+}
+.clone-modal-close {
+  position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%;
+  border: 0; background: transparent; color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7));
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.clone-modal-close:hover { background: var(--mat-sys-outline-variant, rgba(255,255,255,.08)); color: var(--mat-sys-on-surface, #fff); }
+.clone-modal-close mat-icon { font-family: 'Material Symbols Rounded'; font-size: 22px; line-height: 1; }
+.clone-modal-kicker { color: var(--mat-sys-tertiary, #f63c03); font-size: 11px; font-weight: 700; letter-spacing: .14em; margin: 0 0 6px; padding-right: 44px; }
+.clone-modal h2 { font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: .2px; margin: 0 0 6px; padding-right: 44px; text-transform: uppercase; }
+.clone-modal-sub { margin: 0 0 18px; color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); }
+.clone-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-bottom: 16px; }
+.clone-field { display: grid; gap: 6px; min-width: 0; }
+.clone-field-wide { grid-column: 1 / -1; }
+.clone-field > span, .clone-ability-field > span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); }
+.clone-field input, .clone-field select, .clone-field textarea, .clone-ability-field input {
+  width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 8px;
+  border: 1px solid var(--mat-sys-outline, rgba(255,255,255,.12));
+  background: var(--mat-sys-surface-container, #393939); color: var(--mat-sys-on-surface, #fff);
+  font: 500 14px/1.2 'Roboto Flex', sans-serif; outline: none; transition: border-color .15s, box-shadow .15s;
+}
+.clone-field select { appearance: auto; }
+.clone-field textarea { resize: vertical; min-height: 76px; }
+.clone-field input:focus, .clone-field select:focus, .clone-field textarea:focus, .clone-ability-field input:focus {
+  border-color: var(--mat-sys-tertiary, #f63c03); box-shadow: 0 0 0 1px var(--mat-sys-tertiary, #f63c03);
+}
+.clone-abilities-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+.clone-abilities-head strong { display: block; font-size: 14px; }
+.clone-abilities-head span { color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); font-size: 12px; }
+.clone-abilities-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.clone-ability-field { display: grid; gap: 5px; }
+.clone-ability-field input { text-align: center; padding: 10px 4px; font-weight: 700; }
+.clone-calc { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.05); color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); font-size: 13px; }
+.clone-calc strong { color: var(--mat-sys-on-surface, #fff); }
+.clone-error { min-height: 18px; margin: 10px 0 0; color: #ff8a7a; font-size: 13px; font-weight: 600; }
+.clone-modal-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.clone-btn { appearance: none; border: 1px solid transparent; border-radius: 24px; padding: 10px 22px; font: 600 13px/1.2 'Roboto Flex', sans-serif; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; transition: background .15s, box-shadow .15s, opacity .15s; }
+.clone-btn-accent { background: var(--mat-sys-tertiary, #f63c03); color: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+.clone-btn-accent:hover { filter: brightness(1.08); }
+.clone-btn-tonal { background: rgba(246,60,3,.14); color: var(--mat-sys-tertiary, #f63c03); border-color: rgba(246,60,3,.35); }
+.clone-btn-tonal:hover { background: rgba(246,60,3,.22); }
+.clone-btn-text { background: transparent; color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); }
+.clone-btn-text:hover { background: rgba(255,255,255,.08); color: var(--mat-sys-on-surface, #fff); }
+.clone-btn-danger { background: transparent; color: #ff8a7a; border-color: rgba(255,138,122,.45); margin-right: auto; }
+.clone-btn-danger:hover { background: rgba(255,138,122,.12); }
+.clone-note { margin: 14px 0 0; color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); font-size: 13px; }
+.clone-vitals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 4px 0 14px; }
+.clone-vitals > div { display: grid; gap: 2px; padding: 10px 8px; border: 1px solid var(--mat-sys-outline, rgba(255,255,255,.12)); border-radius: 10px; background: rgba(255,255,255,.04); text-align: center; }
+.clone-vitals span { color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.clone-vitals strong { font-size: 20px; font-weight: 700; }
+.clone-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.clone-stat { padding: 10px 4px; border: 1px solid var(--mat-sys-outline, rgba(255,255,255,.12)); border-radius: 10px; background: rgba(255,255,255,.04); text-align: center; }
+.clone-stat-name { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); }
+.clone-stat-score { font-size: 22px; font-weight: 700; line-height: 1.2; }
+.clone-stat-mod { color: var(--mat-sys-tertiary, #f63c03); font-size: 12px; font-weight: 700; }
+.clone-hero-card, .clone-campaign-card { cursor: pointer; }
+.clone-hero-card .app-entity-card, .clone-campaign-card .app-entity-card { cursor: pointer; }
+.clone-card-hint { color: var(--mat-sys-on-surface-variant, rgba(255,255,255,.7)); font-size: 12px; margin-top: 2px; }
+
+@media (max-width: 640px) {
+  .clone-modal-backdrop { padding: 12px 10px; }
+  .clone-modal { padding: 22px 16px 18px; border-radius: 16px; }
+  .clone-form-grid { grid-template-columns: 1fr; }
+  .clone-abilities-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .clone-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .clone-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clone-modal-actions .clone-btn { flex: 1 1 140px; }
+  .clone-btn-danger { margin-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clone-toast, .clone-modal-backdrop, .app-layout-drawer, .app-layout-content { transition: none !important; }
+}
+
+/* SSR-лоадеры оригинального Angular-приложения не нужны. */
+app-loader, .app-loader, .app-loader-spinner { display: none !important; }
+
+/* Уровень в карточке не должен переноситься на две строки. */
+.app-entity-card-level { white-space: nowrap; }
+
+/* На мобильных, как и в оригинале, в шапке остаётся только кнопка входа. */
+@media (max-width: 991px) { .clone-theme-toggle { display: none !important; } }
