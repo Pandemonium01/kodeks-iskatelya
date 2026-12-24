@@ -454,7 +454,9 @@ function leaveRoom(conn) {
 }
 
 // ---------- Сетевые адреса и публичная ссылка (туннель) ----------
-let publicUrl = '';
+let publicUrl = '', publicUrlAt = 0;
+// Публичная ссылка считается действительной, только пока скрипт туннеля периодически её подтверждает.
+function activePublicUrl() { return (publicUrl && Date.now() - publicUrlAt < 60000) ? publicUrl : ''; }
 function lanAddresses() {
   const out = [], seen = {};
   const ifs = os.networkInterfaces();
@@ -477,7 +479,8 @@ function netLabel(name) {
 }
 function shareLinks() {
   const list = [];
-  if (publicUrl) list.push({ name: 'Через интернет (публичная ссылка)', url: publicUrl.replace(/\/+$/, '') + '/game.html', public: true });
+  const pub = activePublicUrl();
+  if (pub) list.push({ name: 'Через интернет (публичная ссылка)', url: pub.replace(/\/+$/, '') + '/game.html', public: true });
   lanAddresses().forEach(function (a) { list.push({ name: netLabel(a.name), url: 'http://' + a.address + ':' + PORT + '/game.html', address: a.address }); });
   list.push({ name: 'На этом компьютере', url: 'http://127.0.0.1:' + PORT + '/game.html' });
   return list;
@@ -497,13 +500,14 @@ function contentFor(req) {
 
 async function handleApi(req, res, pathname) {
   try {
-    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, name: 'Кодекс Искателя', rooms: rooms.size, online: wsClients.size, publicUrl: publicUrl || '', share: shareLinks() });
+    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, name: 'Кодекс Искателя', rooms: rooms.size, online: wsClients.size, publicUrl: activePublicUrl(), share: shareLinks() });
     if (req.method === 'POST' && pathname === '/api/internal/public-url') {
       if (!isLoopback(req)) return json(res, 403, { error: 'Только с этого компьютера.' });
       const b = await readJson(req);
       const u = String(b.url || '').trim();
       if (u && !/^https?:\/\/[^\s]{3,190}$/i.test(u)) return json(res, 400, { error: 'Некорректный URL.' });
       publicUrl = u.slice(0, 200);
+      publicUrlAt = u ? Date.now() : 0;
       return json(res, 200, { ok: true, publicUrl: publicUrl });
     }
     if (req.method === 'POST' && pathname === '/api/register') {

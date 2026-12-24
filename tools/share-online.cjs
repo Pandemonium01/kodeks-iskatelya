@@ -1,7 +1,13 @@
 'use strict';
-/* Запускает локальный сервер (если ещё не запущен) и публичный туннель Tuna (tuna.am),
-   чтобы друзья с других компьютеров могли зайти в комнату через интернет.
-   Использование: online.bat  (или node tools/share-online.cjs) */
+/* Запускает локальный сервер (если ещё не запущен) и публичный туннель,
+   чтобы друзья с телефона или другого компьютера могли зайти в комнату по ссылке.
+
+   Режимы (аргумент или переменная TUNNEL):
+     serveo (по умолчанию) — простой туннель через встроенный SSH Windows, без аккаунтов и загрузок;
+     tuna                  — публичный туннель Tuna (tuna.am), нужен бесплатный аккаунт Tuna (вход один раз).
+
+   Использование: online.bat            (простой режим, Serveo)
+                  online.bat tuna       (запасной вариант, Tuna) */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -12,6 +18,7 @@ const { spawn, spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT || 3000);
 const BASE = 'http://127.0.0.1:' + PORT;
+const PROVIDER = String(process.argv[2] || process.env.TUNNEL || 'serveo').toLowerCase();
 const TOOLS_DIR = path.join(process.env.LOCALAPPDATA || os.homedir(), 'MultiTool');
 const TUNA_DIR = path.join(TOOLS_DIR, 'tuna');
 const TUNA_ZIP_URL = 'https://releases.tuna.am/tuna/latest/tuna_windows_amd64.zip';
@@ -66,6 +73,42 @@ function download(url, dest, redirects) {
   });
 }
 
+function stripAnsi(s) {
+  return String(s || '')
+    .replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '')
+    .replace(/\x1b\][^\x07]*\x07/g, '');
+}
+
+/* ---------- Serveo (простой режим, без аккаунта) ---------- */
+function findSsh() {
+  if (process.env.SSH_EXE && fs.existsSync(process.env.SSH_EXE)) return process.env.SSH_EXE;
+  const winDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows';
+  const candidates = [
+    path.join(winDir, 'System32', 'OpenSSH', 'ssh.exe'),
+    path.join(winDir, 'Sysnative', 'OpenSSH', 'ssh.exe')
+  ];
+  for (const c of candidates) { if (fs.existsSync(c)) return c; }
+  const probe = spawnSync('ssh', ['-V'], { encoding: 'utf8', timeout: 5000 });
+  if (probe.status === 0 || /OpenSSH/i.test(String(probe.stderr || ''))) return 'ssh';
+  return '';
+}
+function serveoUrlFromText(txt) {
+  const re = /https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.(?:serveousercontent\.com|serveo\.net)\b/gi;
+  const found = stripAnsi(txt).match(re) || [];
+  for (const u of found) { if (!/^https:\/\/(?:www\.)?serveo\.net\/?$/i.test(u)) return u.replace(/\/+$/, ''); }
+  return '';
+}
+function serveoArgs() {
+  // 127.0.0.1 — обязательно IPv4: локальный сервер слушает 0.0.0.0 (IPv4), а localhost может указывать на ::1.
+  return [
+    '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
+    '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
+    '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=15',
+    '-R', '80:127.0.0.1:' + PORT, 'serveo.net'
+  ];
+}
+
+/* ---------- Tuna (запасной режим) ---------- */
 async function ensureTuna() {
   if (fs.existsSync(TUNA) || process.env.TUNA_CLI) return;
   log('Скачиваю tuna CLI (около 10 МБ) с releases.tuna.am …');
@@ -78,14 +121,6 @@ async function ensureTuna() {
   if (ex.status !== 0 || !fs.existsSync(TUNA)) throw new Error('Не удалось распаковать tuna CLI.');
   try { fs.rmSync(zip, { force: true }); } catch (e) {}
 }
-
-function prettyTunaLine(line) {
-  return String(line || '')
-    .replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '')
-    .replace(/\x1b\][^\x07]*\x07/g, '')
-    .trim();
-}
-
 function tunaUrlFromText(txt) {
   const re = /https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.tuna\.am\/?/gi;
   const found = String(txt || '').match(re) || [];
@@ -93,8 +128,6 @@ function tunaUrlFromText(txt) {
   for (const u of found) { if (!bad.test(u)) return u.replace(/\/+$/, ''); }
   return '';
 }
-
-// Ищем публичный адрес в JSON от `tuna tunnel list --json` (структура может меняться между версиями).
 function tunnelUrlFromJson(json) {
   const candidates = [];
   (function walk(o) {
@@ -121,26 +154,66 @@ function tunnelUrlFromList() {
   return (json && tunnelUrlFromJson(json)) || direct;
 }
 
-async function main() {
-  let serverProc = null, tunaProc = null, cleaned = false;
+/* ---------- Общая часть ---------- */
+function printShareBanner(url, provider, isReconnect) {
+  const link = url.replace(/\/+$/, '') + '/game.html';
+  try { spawnSync('clip.exe', [], { input: link }); } catch (e) {}
+  log('');
+  log('============================================================');
+  log(isReconnect ? '  НОВАЯ ССЫЛКА ДЛЯ ДРУЗЕЙ (после переподключения):' : '  ССЫЛКА ДЛЯ ДРУЗЕЙ — откройте с телефона или другого ПК:');
+  log('');
+  log('    ' + link);
+  log('');
+  log('  Ссылка скопирована в буфер обмена — отправьте её другу');
+  log('  (Telegram, WhatsApp, СМС — как удобно).');
+  log('  Другу НИЧЕГО устанавливать не нужно: он открывает ссылку в браузере,');
+  log('  регистрируется (логин и пароль) и вводит код приглашения из комнаты.');
+  log('  Пока это окно открыто — стол доступен в интернете. Остановить: Ctrl+C.');
+  log('  Туннель: ' + (provider === 'tuna' ? 'Tuna (tuna.am)' : 'Serveo (без аккаунта)'));
+  log('============================================================');
+  return link;
+}
 
+function printLanLinks(share) {
+  if (!Array.isArray(share)) return;
+  const lan = share.filter(function (s) { return !s.public && /^http:\/\/\d/.test(s.url) && !/127\.0\.0\.1/.test(s.url); });
+  if (!lan.length) return;
+  log('');
+  log('Если друзья рядом (та же сеть / Radmin VPN / Hamachi), можно открыть и так:');
+  lan.forEach(function (s) { log('  ' + s.name + ': ' + s.url); });
+}
+
+function clearPublicUrlSync() {
+  try { spawnSync('curl.exe', ['-sS', '-m', '2', '-X', 'POST', '-H', 'Content-Type: application/json', '--data-binary', '{"url":""}', BASE + '/api/internal/public-url'], { stdio: 'ignore', timeout: 3000 }); } catch (e) {}
+}
+
+async function main() {
+  let serverProc = null, tunProc = null, cleaned = false, stopping = false, reconnecting = false, published = false, keepTimer = null, currentUrl = '';
+
+  function killTree(proc) {
+    if (!proc || proc.killed) return;
+    try { spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {}
+  }
   function cleanup(code) {
     if (cleaned) return;
     cleaned = true;
-    try { if (tunaProc && !tunaProc.killed) spawnSync('taskkill', ['/pid', String(tunaProc.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {}
-    try { if (serverProc && !serverProc.killed) spawnSync('taskkill', ['/pid', String(serverProc.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {}
+    stopping = true;
+    if (keepTimer) { clearInterval(keepTimer); keepTimer = null; }
+    try { if (published) clearPublicUrlSync(); } catch (e) {}
+    killTree(tunProc);
+    killTree(serverProc);
     if (code != null) process.exit(code);
   }
   process.on('SIGINT', function () { log('\nОстанавливаю туннель и сервер…'); cleanup(0); });
   process.on('SIGBREAK', function () { cleanup(0); });
   process.on('SIGHUP', function () { cleanup(0); });
-  process.on('exit', function () { cleanup(null); });
+  process.on('exit', function () { if (published) clearPublicUrlSync(); killTree(tunProc); killTree(serverProc); });
 
   // 1. Локальный сервер
   let health = await httpJson('GET', BASE + '/api/health');
   if (!(health.json && health.json.ok)) {
     log('Запускаю локальный сервер Кодекса Искателя…');
-    serverProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], { cwd: ROOT, stdio: 'inherit' });
+    serverProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
     let ok = false;
     for (let i = 0; i < 30; i++) {
       await sleep(300);
@@ -152,91 +225,133 @@ async function main() {
     log('Локальный сервер уже запущен (http://127.0.0.1:' + PORT + '/).');
   }
 
-  // 2. Tuna CLI
+  async function publish(url, isReconnect) {
+    published = true;
+    currentUrl = url;
+    await httpJson('POST', BASE + '/api/internal/public-url', { url: url });
+    if (keepTimer) clearInterval(keepTimer);
+    keepTimer = setInterval(function () { if (published && currentUrl && !stopping) httpJson('POST', BASE + '/api/internal/public-url', { url: currentUrl }); }, 15000);
+    if (keepTimer.unref) keepTimer.unref();
+    printShareBanner(url, PROVIDER, isReconnect);
+    const h = await httpJson('GET', BASE + '/api/health');
+    if (h.json) printLanLinks(h.json.share);
+    log('');
+    log('Подсказка: эта же ссылка показана в окне «Игровой стол» в блоке «Пригласить друзей» с кнопкой «копировать».');
+    log('');
+  }
+
+  /* ================= Serveo (простой режим, по умолчанию) ================= */
+  if (PROVIDER !== 'tuna') {
+    const ssh = findSsh();
+    if (!ssh) {
+      throw new Error('Не найден встроенный SSH-клиент Windows (ssh.exe). Включите компонент «Клиент OpenSSH» в параметрах Windows или запустите «online.bat tuna».');
+    }
+    const startServeo = async function () {
+      const proc = spawn(ssh, serveoArgs(), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      tunProc = proc;
+      let buf = '', url = '', ended = false;
+      proc.stdout.on('data', function (d) { buf += d.toString(); });
+      proc.stderr.on('data', function (d) { buf += d.toString(); });
+      proc.on('exit', function (code) {
+        ended = true;
+        if (!published || stopping) return;
+        if (proc !== tunProc) return;
+        published = false;
+        onTunnelExit(code);
+      });
+      const deadline = Date.now() + 25000;
+      while (Date.now() < deadline && !url) {
+        await sleep(350);
+        url = serveoUrlFromText(buf);
+        if (ended) break;
+      }
+      if (!url) {
+        const tail = stripAnsi(buf).split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean).slice(-3).join(' | ');
+        try { killTree(proc); } catch (e) {}
+        throw new Error('Serveo не выдал публичную ссылку.' + (tail ? ' (' + tail.slice(0, 200) + ')' : '') + ' Проверьте интернет или запустите «online.bat tuna».');
+      }
+      return url;
+    };
+    async function onTunnelExit(code) {
+      if (stopping || reconnecting) return;
+      reconnecting = true;
+      log('');
+      log('Туннель Serveo прервался' + (code ? ' (код ' + code + ')' : '') + '. Переподключаюсь…');
+      await httpJson('POST', BASE + '/api/internal/public-url', { url: '' });
+      let ok = false;
+      for (let i = 0; i < 10 && !stopping; i++) {
+        await sleep(1500 + i * 1000);
+        try {
+          const url = await startServeo();
+          await publish(url, true);
+          ok = true;
+          break;
+        } catch (e) {
+          log('  попытка ' + (i + 1) + ' не удалась: ' + String(e.message || e).slice(0, 160));
+        }
+      }
+      if (!ok && !stopping) {
+        log('');
+        log('Не удалось восстановить туннель автоматически. Закройте окно и запустите online.bat снова.');
+        log('Если Serveo недоступен, попробуйте запасной вариант: online.bat tuna');
+      }
+      reconnecting = false;
+    }
+
+    log('Запускаю простой туннель Serveo (без регистрации, аккаунтов и загрузок)…');
+    const url = await startServeo();
+    await publish(url, false);
+    await new Promise(function () {}); // работаем, пока открыто окно
+    return;
+  }
+
+  /* ================= Tuna (запасной режим) ================= */
   await ensureTuna();
   const hasApiKey = !!(process.env.TUNA_API_KEY);
   let who = spawnSync(TUNA, ['whoami', '--json', '--no-colors'], { encoding: 'utf8', timeout: 15000 });
   if (who.status !== 0 && !hasApiKey) {
     log('');
-    log('Для публичной ссылки нужен бесплатный аккаунт Tuna (tuna.am).');
+    log('Для публичной ссылки через Tuna нужен бесплатный аккаунт Tuna (tuna.am).');
     log('Сейчас откроется браузер — войдите или зарегистрируйтесь и подтвердите вход (это нужно один раз).');
     log('');
     spawnSync(TUNA, ['login'], { stdio: 'inherit', timeout: 300000 });
     who = spawnSync(TUNA, ['whoami', '--json', '--no-colors'], { encoding: 'utf8', timeout: 15000 });
     if (who.status !== 0) {
-      throw new Error('Вход в Tuna не выполнен. Запустите online.bat снова и завершите вход в браузере (или задайте переменную TUNA_API_KEY).');
+      throw new Error('Вход в Tuna не выполнен. Запустите online.bat снова и завершите вход в браузере (или задайте переменную TUNA_API_KEY). Простой вариант без аккаунта — online.bat без аргументов.');
     }
   }
 
-  // 3. Туннель
   log('Запускаю публичный туннель Tuna…');
   let buf = '';
-  let printed = 0;
-  tunaProc = spawn(TUNA, ['http', String(PORT), '--no-colors', '--log-level', 'info'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-  function onData(d) {
-    buf += d.toString();
-    if (buf.length > 200000) buf = buf.slice(-100000);
-    const lines = buf.split(/\r?\n/).map(prettyTunaLine).filter(Boolean);
-    for (let i = printed; i < lines.length - 1; i++) {
-      const ln = lines[i];
-      if (/error|fatal|warn|not logged|unauthorized/i.test(ln)) log('  [tuna] ' + ln.slice(0, 200));
-    }
-    printed = Math.max(0, lines.length - 1);
-  }
-  tunaProc.stdout.on('data', onData);
-  tunaProc.stderr.on('data', onData);
   let tunaExited = false;
-  tunaProc.on('exit', function (code) { tunaExited = true; log('\nТуннель Tuna завершился (код ' + code + ').'); });
+  const tunaMain = spawn(TUNA, ['http', String(PORT), '--no-colors', '--log-level', 'info'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  tunProc = tunaMain;
+  tunaMain.stdout.on('data', function (d) { buf += d.toString(); });
+  tunaMain.stderr.on('data', function (d) { buf += d.toString(); });
+  tunaMain.on('exit', function (code) {
+    tunaExited = true;
+    if (!published || stopping) return;
+    published = false;
+    log('');
+    log('Туннель Tuna завершился (код ' + code + '). Публичная ссылка больше не работает.');
+    log('Если связь оборвалась, запустите online.bat tuna снова (или простой online.bat без аргументов).');
+    httpJson('POST', BASE + '/api/internal/public-url', { url: '' });
+  });
 
-  let url = '', deadline = Date.now() + 30000;
+  let url = '';
+  const deadline = Date.now() + 30000;
   while (Date.now() < deadline && !url && !tunaExited) {
     await sleep(600);
-    url = tunaUrlFromText(buf);
-    if (!url) url = tunaUrlFromList();
+    url = tunaUrlFromText(stripAnsi(buf));
+    if (!url) url = tunnelUrlFromList();
   }
   if (!url) {
-    const tail = buf.split(/\r?\n/).map(prettyTunaLine).filter(function (l) { return /error|fatal|fail|unauth|login|session/i.test(l); }).slice(-4);
-    throw new Error('Tuna не выдала публичную ссылку.' + (tail.length ? '\n  ' + tail.join('\n  ') : '') + '\nПроверьте интернет и попробуйте снова.');
+    const tail = stripAnsi(buf).split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (l) { return /error|fatal|fail|unauth|login|session/i.test(l); }).slice(-4);
+    throw new Error('Tuna не выдала публичную ссылку.' + (tail.length ? ' ' + tail.join(' | ').slice(0, 200) : ''));
   }
   if (tunaExited) throw new Error('Туннель Tuna завершился сразу после запуска. Запустите online.bat снова.');
-
-  url = url.replace(/\/+$/, '');
-  await httpJson('POST', BASE + '/api/internal/public-url', { url: url });
-  const link = url + '/game.html';
-  try { spawnSync('clip.exe', [], { input: link }); } catch (e) {}
-
-  log('');
-  log('============================================================');
-  log('  ПУБЛИЧНАЯ ССЫЛКА ДЛЯ ДРУЗЕЙ (с любого компьютера, через интернет):');
-  log('');
-  log('    ' + link);
-  log('');
-  log('  Ссылка скопирована в буфер обмена.');
-  log('  Друзья открывают её в браузере, регистрируются (логин/пароль),');
-  log('  входят в комнату из списка или по коду приглашения.');
-  log('  Пока это окно открыто — стол доступен в интернете. Остановить: Ctrl+C.');
-  log('============================================================');
-  if (health.json && Array.isArray(health.json.share)) {
-    const lan = health.json.share.filter(function (s) { return !s.public && /^http:\/\/\d/.test(s.url) && !/127\.0\.0\.1/.test(s.url); });
-    if (lan.length) {
-      log('');
-      log('Также друзья рядом (та же сеть / Radmin VPN / Hamachi) могут открыть:');
-      lan.forEach(function (s) { log('  ' + s.name + ': ' + s.url); });
-    }
-  }
-  log('');
-  log('Подсказка: в окне «Игровой стол» в разделе «Пригласить друзей» эта ссылка тоже отображается с кнопкой «копировать».');
-  log('');
-
-  // 4. Ждём, пока работает туннель
-  await new Promise(function (resolve) {
-    const timer = setInterval(function () {
-      if (tunaExited) { clearInterval(timer); resolve(); }
-    }, 500);
-    process.on('SIGINT', function () { clearInterval(timer); resolve(); });
-  });
-  await httpJson('POST', BASE + '/api/internal/public-url', { url: '' });
-  cleanup(0);
+  await publish(url.replace(/\/+$/, ''), false);
+  await new Promise(function () {});
 }
 
 if (require.main === module) {
@@ -248,4 +363,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { tunaUrlFromText: tunaUrlFromText, tunnelUrlFromJson: tunnelUrlFromJson, prettyTunaLine: prettyTunaLine };
+module.exports = { serveoUrlFromText: serveoUrlFromText, tunaUrlFromText: tunaUrlFromText, tunnelUrlFromJson: tunnelUrlFromJson, stripAnsi: stripAnsi };

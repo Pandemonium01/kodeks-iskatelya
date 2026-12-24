@@ -37,7 +37,7 @@
     if (!state.me) { showLoginRequired(); return; }
     if (!window.CXLocalRooms) { showBanner('Локальный модуль комнат не загрузился — обновите страницу.'); return; }
     hideOffline();
-    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. <strong>Чтобы играть с друзьями с других компьютеров</strong>, запустите на своём ПК <code>online.bat</code> (или <code>start.bat</code> для той же сети / Radmin VPN) — он поднимет сервер и покажет ссылку для друзей.</span>');
+    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. <strong>Чтобы играть с друзьями с других компьютеров или с телефона</strong>, запустите на своём ПК <code>online.bat</code> — он покажет ссылку, которую друг просто откроет в браузере телефона (ничего устанавливать ему не нужно). Для той же сети / Radmin VPN подойдёт и <code>start.bat</code>.</span>');
     state.authed = true; state.wsOpen = true; state.connectedOnce = true;
     state.localConn = window.CXLocalRooms.connect({
       user: function () { return state.me || API.user(); },
@@ -110,9 +110,9 @@
     }).join('');
     host.innerHTML = '<section class="cx-paper cx-form-card cx-share-card" aria-labelledby="share-title">' +
       '<h2 id="share-title">Пригласить друзей</h2>' +
-      '<p class="cx-hint" style="margin:0 0 10px">Отправьте другу ссылку и код приглашения из комнаты: друг открывает ссылку в браузере, регистрируется (логин и пароль), вводит код — и оказывается за вашим столом.</p>' +
+      '<p class="cx-hint" style="margin:0 0 10px">Отправьте другу ссылку и код приглашения из комнаты: друг открывает ссылку в браузере (с телефона — без установки чего-либо), регистрируется (логин и пароль), вводит код — и оказывается за вашим столом.</p>' +
       '<div class="cx-share-links">' + rows + '</div>' +
-      (hasPublic ? '' : '<p class="cx-hint" style="margin:10px 0 0">Чтобы играть <strong>через интернет</strong> без Radmin VPN и Hamachi, запустите на своём ПК <strong>online.bat</strong> — появится публичная ссылка, и она сразу появится в этом блоке.</p>') +
+      (hasPublic ? '' : '<p class="cx-hint" style="margin:10px 0 0">Чтобы играть <strong>через интернет</strong> без Radmin VPN и Hamachi (например, друг с телефона, вы с ПК), запустите на своём ПК <strong>online.bat</strong> — появится публичная ссылка, и она сразу появится в этом блоке. Другу с телефона ничего устанавливать не нужно: он просто откроет ссылку в браузере.</p>') +
       '</section>';
     $$('[data-copy]', host).forEach(function (b) {
       b.addEventListener('click', function () { copyText(b.getAttribute('data-copy'), 'Ссылка скопирована'); });
