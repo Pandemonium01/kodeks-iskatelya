@@ -3,10 +3,13 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || '127.0.0.1';
+// По умолчанию слушаем все интерфейсы, чтобы к столу могли подключаться друзья
+// с других компьютеров (локальная сеть, Radmin VPN, Hamachi). Только этот ПК: HOST=127.0.0.1.
+const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.join(ROOT, 'server-data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const MAX_BODY = 1024 * 1024;
@@ -450,6 +453,40 @@ function leaveRoom(conn) {
   broadcastRoom(roomId);
 }
 
+// ---------- Сетевые адреса и публичная ссылка (туннель) ----------
+let publicUrl = '';
+function lanAddresses() {
+  const out = [], seen = {};
+  const ifs = os.networkInterfaces();
+  for (const name of Object.keys(ifs)) {
+    for (const a of ifs[name] || []) {
+      if (!a || a.family !== 'IPv4' || a.internal) continue;
+      if (/^169\.254\./.test(a.address) || seen[a.address]) continue;
+      seen[a.address] = 1;
+      out.push({ name: name, address: a.address });
+    }
+  }
+  return out;
+}
+function netLabel(name) {
+  if (/radmin/i.test(name)) return 'Radmin VPN';
+  if (/hamachi/i.test(name)) return 'Hamachi';
+  if (/(wi-?fi|беспровод|wireless|wlan)/i.test(name)) return 'Локальная сеть (Wi‑Fi)';
+  if (/(vpn|wireguard|tap|tun|zero|tailscale)/i.test(name)) return 'VPN (' + name + ')';
+  return 'Локальная сеть (' + name + ')';
+}
+function shareLinks() {
+  const list = [];
+  if (publicUrl) list.push({ name: 'Через интернет (публичная ссылка)', url: publicUrl.replace(/\/+$/, '') + '/game.html', public: true });
+  lanAddresses().forEach(function (a) { list.push({ name: netLabel(a.name), url: 'http://' + a.address + ':' + PORT + '/game.html', address: a.address }); });
+  list.push({ name: 'На этом компьютере', url: 'http://127.0.0.1:' + PORT + '/game.html' });
+  return list;
+}
+function isLoopback(req) {
+  const ip = String((req.socket && req.socket.remoteAddress) || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 // ---------- HTTP API ----------
 function contentFor(req) {
   const u = authUser(req);
@@ -460,7 +497,15 @@ function contentFor(req) {
 
 async function handleApi(req, res, pathname) {
   try {
-    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, name: 'Кодекс Искателя', rooms: rooms.size, online: wsClients.size });
+    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, name: 'Кодекс Искателя', rooms: rooms.size, online: wsClients.size, publicUrl: publicUrl || '', share: shareLinks() });
+    if (req.method === 'POST' && pathname === '/api/internal/public-url') {
+      if (!isLoopback(req)) return json(res, 403, { error: 'Только с этого компьютера.' });
+      const b = await readJson(req);
+      const u = String(b.url || '').trim();
+      if (u && !/^https?:\/\/[^\s]{3,190}$/i.test(u)) return json(res, 400, { error: 'Некорректный URL.' });
+      publicUrl = u.slice(0, 200);
+      return json(res, 200, { ok: true, publicUrl: publicUrl });
+    }
     if (req.method === 'POST' && pathname === '/api/register') {
       const b = await readJson(req);
       const login = cleanText(b.login, 24), displayName = cleanText(b.displayName, 28) || login, email = cleanText(b.email, 64), password = String(b.password || '');
@@ -646,7 +691,19 @@ const heartbeat = setInterval(function () {
 }, 30000);
 
 server.listen(PORT, HOST, function () {
-  console.log('Кодекс Искателя запущен: http://' + HOST + ':' + PORT + '/');
-  console.log('Откройте login.html для входа или регистрации. WebSocket: ws://' + HOST + ':' + PORT + '/ws');
+  console.log('');
+  console.log('Кодекс Искателя запущен: http://127.0.0.1:' + PORT + '/');
+  if (HOST === '0.0.0.0' || HOST === '::') {
+    const lan = lanAddresses();
+    if (lan.length) {
+      console.log('Друзья с других компьютеров могут открыть (та же сеть, Radmin VPN или Hamachi):');
+      lan.forEach(function (a) { console.log('  ' + netLabel(a.name) + ': http://' + a.address + ':' + PORT + '/game.html'); });
+    }
+    console.log('Для игры через интернет без VPN запустите online.bat — появится публичная ссылка.');
+    if (!process.env.HOST) console.log('Нужен доступ только с этого компьютера? Задайте HOST=127.0.0.1 перед запуском.');
+  } else {
+    console.log('Сервер доступен только по адресу ' + HOST + ':' + PORT + ' — другие компьютеры подключиться не смогут.');
+  }
+  console.log('WebSocket: ws://127.0.0.1:' + PORT + '/ws');
 });
 process.on('SIGINT', function () { try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 1), 'utf8'); } catch (e) {} process.exit(0); });

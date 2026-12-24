@@ -711,3 +711,13 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-pick-row.is-locked { opacity: 0.62; }
 .cx-pick-row.is-locked .cx-pick-act { color: var(--muted); }
 .cx-pick-main .cx-pill { padding: 1px 7px; font-size: 0.64rem; vertical-align: middle; }
+
+/* Игровой стол: блок «Пригласить друзей» (ссылки для игры с других компьютеров) */
+.cx-share-card { padding: 16px 22px; margin-bottom: 16px; }
+.cx-share-card h2 { font-family: var(--display); font-size: 1.25rem; margin: 0 0 4px; }
+.cx-share-links { display: grid; gap: 8px; }
+.cx-share-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 250, 240, 0.6); }
+.cx-share-row.is-public { border-color: var(--gold); background: rgba(192, 130, 42, 0.14); }
+.cx-share-name { font-size: 0.76rem; font-weight: 800; letter-spacing: .04em; color: var(--muted); min-width: 150px; }
+.cx-share-row.is-public .cx-share-name { color: #7a4f14; }
+.cx-share-row code { flex: 1 1 240px; min-width: 0; font-family: var(--mono, Consolas, monospace); font-size: 0.84rem; color: var(--ink); background: #fffaf0; border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 9px; word-break: break-all; }

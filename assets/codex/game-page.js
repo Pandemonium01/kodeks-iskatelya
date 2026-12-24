@@ -3,7 +3,7 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, share: null, shareJson: '' };
   var lobby = $('#game-lobby'), roomView = $('#game-room');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -37,7 +37,7 @@
     if (!state.me) { showLoginRequired(); return; }
     if (!window.CXLocalRooms) { showBanner('Локальный модуль комнат не загрузился — обновите страницу.'); return; }
     hideOffline();
-    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. Для игры с друзьями по сети запустите <code>server.js</code> (start.bat).</span>');
+    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. <strong>Чтобы играть с друзьями с других компьютеров</strong>, запустите на своём ПК <code>online.bat</code> (или <code>start.bat</code> для той же сети / Radmin VPN) — он поднимет сервер и покажет ссылку для друзей.</span>');
     state.authed = true; state.wsOpen = true; state.connectedOnce = true;
     state.localConn = window.CXLocalRooms.connect({
       user: function () { return state.me || API.user(); },
@@ -81,6 +81,46 @@
     if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
     toast('Нет соединения с игровым столом. Подождите секунду…');
     return false;
+  }
+
+  function copyText(text, okMsg) {
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); document.body.removeChild(ta);
+        toast(ok ? (okMsg || 'Скопировано') : ('Скопируйте вручную: ' + text));
+      } catch (e) { toast('Скопируйте вручную: ' + text); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(okMsg || 'Скопировано'); }, fallback);
+    else fallback();
+  }
+
+  // Блок «Пригласить друзей»: ссылки для входа с других компьютеров (локальная сеть, VPN, публичный туннель).
+  function renderShare() {
+    var host = $('#game-share'); if (!host) return;
+    if (state.localMode) { host.innerHTML = ''; return; }
+    var sh = state.share && Array.isArray(state.share.share) ? state.share.share : [];
+    var sig = JSON.stringify(sh);
+    if (sig === state.shareJson) return;
+    state.shareJson = sig;
+    if (!sh.length) { host.innerHTML = ''; return; }
+    var hasPublic = sh.some(function (s) { return s.public; });
+    var rows = sh.map(function (s) {
+      return '<div class="cx-share-row' + (s.public ? ' is-public' : '') + '"><span class="cx-share-name">' + esc(s.name) + '</span><code>' + esc(s.url) + '</code><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" data-copy="' + esc(s.url) + '">копировать</button></div>';
+    }).join('');
+    host.innerHTML = '<section class="cx-paper cx-form-card cx-share-card" aria-labelledby="share-title">' +
+      '<h2 id="share-title">Пригласить друзей</h2>' +
+      '<p class="cx-hint" style="margin:0 0 10px">Отправьте другу ссылку и код приглашения из комнаты: друг открывает ссылку в браузере, регистрируется (логин и пароль), вводит код — и оказывается за вашим столом.</p>' +
+      '<div class="cx-share-links">' + rows + '</div>' +
+      (hasPublic ? '' : '<p class="cx-hint" style="margin:10px 0 0">Чтобы играть <strong>через интернет</strong> без Radmin VPN и Hamachi, запустите на своём ПК <strong>online.bat</strong> — появится публичная ссылка, и она сразу появится в этом блоке.</p>') +
+      '</section>';
+    $$('[data-copy]', host).forEach(function (b) {
+      b.addEventListener('click', function () { copyText(b.getAttribute('data-copy'), 'Ссылка скопирована'); });
+    });
+  }
+  async function loadShare() {
+    if (state.localMode) return;
+    try { state.share = await API.get('/api/health'); renderShare(); } catch (e) {}
   }
 
   function showBanner(html) { var el = $('#game-offline'); if (!el) return; el.hidden = false; el.innerHTML = html; }
@@ -231,7 +271,7 @@
           '<section class="cx-paper cx-game-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
         '</div>' +
         '<div class="cx-game-col">' +
-          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату и присылает код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу.</p></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу.</p></section>' +
           '<section class="cx-paper cx-game-card"><h3>Быстрые правила</h3><ul class="cx-related-grid" style="grid-template-columns:1fr;list-style:none;padding:0;margin:0"><li class="cx-related-item">Атака: d20 + бонус атаки против AC<small>Например, +5 против AC 13 — успех на 8+</small></li><li class="cx-related-item">Урон: кость оружия + модификатор<small>Крит на 20 удваивает кости урона</small></li><li class="cx-related-item">Спасбросок: d20 + модификатор против СЛ<small>СЛ = 8 + мастерство + характеристика</small></li></ul></section>' +
         '</div>' +
       '</div>';
@@ -301,6 +341,10 @@
     try { mode = await API.mode(); } catch (e) {}
     state.localMode = (mode === 'local');
     state.me = state.localMode ? localRoomIdentity() : API.user();
+    if (!state.localMode) {
+      loadShare();
+      setInterval(function () { if (!state.localMode && !state.room) loadShare(); }, 8000);
+    }
     if (!state.me || (!state.localMode && state.me.guest)) { showLoginRequired(); return; }
     if (roomParam) state.wantRoom = roomParam;
     await loadHeroes();
