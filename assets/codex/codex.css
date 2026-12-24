@@ -647,3 +647,7 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-pill-custom { background: rgba(75, 58, 115, 0.14); border-color: rgba(75, 58, 115, 0.45); color: var(--violet); font-weight: 800; }
 .cx-tile.is-custom .cx-tile-tag, .cx-tile-tag-custom { color: #e9dcff; border-color: rgba(160, 130, 230, 0.65); background: rgba(46, 28, 80, 0.75); }
 .cx-custom-card-foot a.cx-mini-btn:hover { color: var(--ink); border-color: var(--gold); }
+
+/* Страница входа: подсказка о режиме работы */
+.cx-auth-mode { margin: 12px 2px 0; font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
+.cx-auth-mode:empty { display: none; }

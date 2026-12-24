@@ -134,7 +134,7 @@
   }
 
   async function loadHeroes() {
-    if (state.user && state.online && !state.user.guest) {
+    if (state.user && !state.user.guest) {
       try { var data = await API.get('/api/characters'); state.heroes = data.characters || []; } catch (e) { state.heroes = []; if (e.status === 401) { state.user = null; } }
     } else {
       state.heroes = guestHeroes();
@@ -145,7 +145,11 @@
   function renderHeroes() {
     var host = $('#hero-list'), count = $('#hero-count');
     var isLogged = !!(state.user && !state.user.guest);
-    if (count) count.textContent = state.heroes.length ? (isLogged ? 'Герои сохраняются в аккаунте и доступны с любого устройства.' : 'Это локальные герои: войдите в аккаунт, чтобы они сохранились на сервере и были доступны с других устройств.') : (isLogged ? 'У вас пока нет героев — создайте первого.' : 'Войдите в аккаунт или создайте локального героя — он сохранится в этом браузере.');
+    var isGuest = !!(state.user && state.user.guest);
+    var isLocalAcc = isLogged && !!state.user.local;
+    if (count) count.textContent = state.heroes.length
+      ? (isLogged ? (isLocalAcc ? 'Герои сохраняются в вашем аккаунте (в этом браузере).' : 'Герои сохраняются в аккаунте и доступны с любого устройства.') : (isGuest ? 'Гостевой режим: герои сохраняются в этом браузере.' : 'Это локальные герои: войдите в аккаунт, чтобы они сохранились в профиле.'))
+      : (isLogged ? 'У вас пока нет героев — создайте первого.' : (isGuest ? 'Гостевой режим: создайте героя — он сохранится в этом браузере.' : 'Создайте героя — он сохранится в этом браузере. Или войдите в аккаунт.'));
     if (!state.heroes.length) {
       host.innerHTML = '<div class="cx-empty cx-paper" style="grid-column:1/-1"><h2>Пока ни одного героя</h2><p>Заполните форму слева и нажмите «Сохранить героя».</p></div>';
       return;
@@ -221,8 +225,12 @@
     var host = $('#cx-guest-note');
     if (!host) return;
     var u = state.user;
-    if (u && !u.guest) return;
-    host.innerHTML = '<div class="cx-guest-note"><span>' + (state.online ? 'Вы не вошли в аккаунт. Можно создать локального героя в этом браузере, а для игры на столе и синхронизации нужен аккаунт.' : 'Страница открыта как файл, без сервера. Герои сохранятся локально в браузере; для аккаунта и мультиплеера запустите start.bat.') + '</span><a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('characters.html') + '">Войти или зарегистрироваться</a></div>';
+    if (u && !u.guest) { host.innerHTML = ''; return; }
+    if (u && u.guest) {
+      host.innerHTML = '<div class="cx-guest-note"><span>Вы вошли как <strong>гость</strong>: герои сохранятся в этом браузере. Зарегистрируйтесь, чтобы создать аккаунт и хранить героев в нём.</span><a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('characters.html') + '">Регистрация</a></div>';
+      return;
+    }
+    host.innerHTML = '<div class="cx-guest-note"><span>Можно создать героя прямо сейчас — он сохранится в этом браузере. Или войдите в аккаунт или гостём.</span><a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('characters.html') + '">Войти или зарегистрироваться</a></div>';
   }
 
   var initDone = false;
@@ -257,7 +265,7 @@
       var payload = heroToPayload(d);
       var btn = $('#hero-save'); btn.disabled = true;
       try {
-        if (state.user && !state.user.guest && state.online) {
+        if (state.user && !state.user.guest) {
           if (state.editingId) await API.put('/api/characters/' + encodeURIComponent(state.editingId), payload);
           else await API.post('/api/characters', payload);
         } else {

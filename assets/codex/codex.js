@@ -337,6 +337,7 @@
           '<div class="cx-hero-actions">' +
             '<a class="cx-btn cx-btn-primary" href="#/spells">Заклинания</a>' +
             '<a class="cx-btn cx-btn-dark" href="#/bestiary">Бестиарий</a>' +
+            '<a class="cx-btn cx-btn-ghost" href="characters.html">Создать героя</a>' +
             '<a class="cx-btn cx-btn-ghost" href="#/tools">Инструменты мастера</a>' +
           '</div>' +
           '<button type="button" class="cx-hero-search" id="cx-hero-search" aria-label="Открыть поиск по кодексу"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Найти заклинание, монстра, предмет… <kbd>/</kbd></button>' +
@@ -967,7 +968,7 @@
     return { race: 'Раса', class: 'Класс', item: 'Предмет', spell: 'Заклинание', monster: 'Существо' }[t] || 'Запись';
   }
   function customTypePill(t) { return { race: 'cx-pill-teal', class: 'cx-pill-gold', item: 'cx-pill', spell: 'cx-pill-red', monster: 'cx-pill-red' }[t] || 'cx-pill'; }
-  function currentUser() { return API && API.online() ? API.user() : null; }
+  function currentUser() { return API ? API.user() : null; }
   function canManageCustom(item, user) {
     if (item._local) return true;
     if (!user) return false;
@@ -977,7 +978,7 @@
   async function loadCustoms() {
     var local = loadLocalContent();
     var remote = [];
-    if (API && API.online() && API.token()) {
+    if (API && API.token() && API.token() !== 'guest') {
       try { var data = await API.get('/api/content'); remote = (data && data.items) || []; } catch (e) {}
     }
     return remote.map(function (i) { return Object.assign({}, i, { _remote: true }); })
@@ -1217,7 +1218,9 @@
     customItemsCache = items;
     var total = items.length;
     var note = '';
-    if (!online) note = '<div class="cx-empty cx-paper" style="margin:0 0 14px;padding:18px"><strong>Работаем офлайн.</strong> Записи сохранятся в этом браузере. Чтобы синхронизировать аккаунт, запустите <code>server.js</code> и откройте кодекс по <code>http://127.0.0.1:3000/</code>.</div>';
+    if (user && user.guest) note = '<div class="cx-empty cx-paper" style="margin:0 0 14px;padding:18px"><strong>Гостевой режим.</strong> Записи сохранятся в этом браузере. <a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('index.html') + '">Зарегистрироваться</a></div>';
+    else if (user && user.local) note = '<div class="cx-empty cx-paper" style="margin:0 0 14px;padding:14px 18px"><strong>Локальный аккаунт.</strong> Записи сохраняются в этом браузере и подмешиваются в разделы кодекса и поиск.</div>';
+    else if (!online) note = '<div class="cx-empty cx-paper" style="margin:0 0 14px;padding:18px"><strong>Работаем офлайн.</strong> Записи сохранятся в этом браузере. Чтобы синхронизировать аккаунт, запустите <code>server.js</code> и откройте кодекс по <code>http://127.0.0.1:3000/</code>.</div>';
     else if (!user) note = '<div class="cx-empty cx-paper" style="margin:0 0 14px;padding:18px"><strong>Вы не вошли в аккаунт.</strong> Записи сохранятся в этом браузере. <a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('index.html') + '">Войти</a></div>';
     else note = '<div class="cx-empty cx-paper" style="margin:0 0 14px;padding:14px 18px"><strong>Создавайте записи</strong> — расы, классы, предметы, заклинания и существа — и они будут доступны после входа на других устройствах.</div>';
     var cardsHtml = total ? '<div class="cx-custom-grid">' + items.map(function (it) { return customCardHtml(it, user); }).join('') + '</div>' : '<div class="cx-empty"><h3>Пока ни одной записи</h3><p>Создайте первую запись — расу, класс, предмет, заклинание или существо.</p><button type="button" class="cx-btn cx-btn-primary" id="custom-open-create">Создать запись</button></div>';
@@ -1248,7 +1251,7 @@
     if (!confirm('Удалить запись «' + item.title + '»?')) return;
     try {
       if (item._remote) {
-        if (!API || !API.online() || !API.token()) throw new Error('Сервер недоступен.');
+        if (!API || !API.token()) throw new Error('Нужно войти в аккаунт.');
         await API.del('/api/content/' + item.id);
       } else {
         var list = loadLocalContent().filter(function (i) { return i.id !== item.id; });
@@ -1288,7 +1291,7 @@
     var isLocalEntry = /^loc_/.test(id || '');
     if (statusEl) statusEl.textContent = 'Сохраняю…';
     try {
-      if (API && API.online() && user && !isLocalEntry) {
+      if (API && API.online() && user && !user.guest && !isLocalEntry) {
         var payload = { type: type, title: title, subtitle: subtitle, description: description, data: data };
         if (isRemoteEdit) {
           await API.put('/api/content/' + id, payload);

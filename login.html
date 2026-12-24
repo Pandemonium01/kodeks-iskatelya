@@ -62,8 +62,9 @@
       </form>
       <div class="cx-auth-alt">
         <button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="auth-guest">Войти гостем</button>
-        <span class="cx-hint">Гость играет, но без сохранения героев и своих записей.</span>
+        <span class="cx-hint">Гость может создавать героев и свои записи — они сохранятся в этом браузере.</span>
       </div>
+      <p class="cx-auth-mode" id="auth-mode"></p>
       <p class="cx-auth-offline" id="auth-offline" hidden>Сервер не запущен. Запустите <code>start.bat</code> или <code>node server.js</code> в папке копии.</p>
     </section>
   </div>
@@ -75,6 +76,7 @@
   </div>
 </footer>
 <div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
+<script src="assets/codex/api.js" defer></script>
 <script src="assets/codex/auth.js" defer></script>
 </body>
 </html>
