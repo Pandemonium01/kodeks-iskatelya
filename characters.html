@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -6,7 +6,7 @@
 <meta name="description" content="Конструктор персонажа D&D 5: все расы и подрасы из кодекса, классы, навыки, заклинания и снаряжение списками, характеристики, HP и AC. Сохраняйте героев в аккаунте.">
 <title>Конструктор персонажа — Кодекс Искателя</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32 3 59 20 59 44 32 61 5 44 5 20' fill='%23e8b25f' stroke='%231a1410' stroke-width='3'/%3E%3Cpolygon points='32 3 46 32 32 61 18 32' fill='none' stroke='%231a1410' stroke-width='3'/%3E%3Cpath d='M32 3v58M18 32h28' stroke='%231a1410' stroke-width='3'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/codex/codex.css?v=20261224">
+<link rel="stylesheet" href="assets/codex/codex.css?v=20261224b">
 </head>
 <body class="codex">
 <a class="cx-skip" href="#cx-main">Перейти к содержимому</a>
@@ -65,16 +65,19 @@
         </fieldset>
         <fieldset class="cx-form-section">
           <legend>Навыки — список</legend>
+          <p class="cx-rule-line" id="skill-limit"></p>
           <div class="cx-skill-grid" id="hero-skills"></div>
           <label class="cx-field" style="margin-top:10px"><span>Другие навыки (через запятую)</span><input type="text" name="skillsExtra" maxlength="200" placeholder="Например, навыки из предыстории" autocomplete="off"></label>
         </fieldset>
         <fieldset class="cx-form-section">
           <legend>Заклинания — список</legend>
+          <p class="cx-rule-line" id="sp-limit"></p>
           <div class="cx-picker-controls">
             <input type="search" id="sp-search" placeholder="Поиск заклинания…" aria-label="Поиск заклинания" autocomplete="off">
             <select id="sp-class" aria-label="Класс заклинания"></select>
             <select id="sp-level" aria-label="Уровень заклинания"></select>
           </div>
+          <label class="cx-check-line"><input type="checkbox" id="sp-only" checked><span>Только заклинания класса и доступного уровня (по правилам)</span></label>
           <p class="cx-hint" id="sp-count" style="margin:0 0 6px"></p>
           <div class="cx-pick-list" id="sp-results" role="list"></div>
           <div id="sp-selected" style="margin-top:10px"></div>
@@ -121,8 +124,8 @@
 </footer>
 <div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
 <script src="assets/codex/api.js"></script>
-<script src="data/builder-data.js?v=20261224"></script>
+<script src="data/builder-data.js?v=20261224c"></script>
 <script src="assets/codex/site.js"></script>
-<script src="assets/codex/characters-page.js?v=20261224"></script>
+<script src="assets/codex/characters-page.js?v=20261224e"></script>
 </body>
 </html>

@@ -1,0 +1,320 @@
+/* Локальные комнаты игрового стола для статической версии (GitHub Pages, file://):
+   работают без сервера между вкладками и окнами одного браузера.
+   Состояние комнат хранится в localStorage (codex_rooms_v1), синхронизация — через
+   BroadcastChannel и событие storage; присутствие участников — по heartbeat в localStorage. */
+(function () {
+  'use strict';
+  var KEY = 'codex_rooms_v1';
+  var CH = 'codex-rooms-v1';
+  var TTL = 8000;
+  var TOUCH_MS = 2500;
+
+  function now() { return Date.now(); }
+  function uid(prefix) { return prefix + '_' + Math.random().toString(36).slice(2, 10); }
+  function cleanText(v, max) { return String(v == null ? '' : v).replace(/[<>]/g, '').trim().slice(0, max || 200); }
+  function cleanRoomName(v) { return cleanText(v, 40) || 'Новая кампания'; }
+  function code6() { return Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0'); }
+  function roomId8() {
+    var chars = '0123456789abcdef', s = '';
+    for (var i = 0; i < 8; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+
+  function readDoc() {
+    try {
+      var d = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!d || typeof d !== 'object') d = {};
+      if (!d.rooms || typeof d.rooms !== 'object') d.rooms = {};
+      return d;
+    } catch (e) { return { rooms: {} }; }
+  }
+  function writeDoc(doc) { try { localStorage.setItem(KEY, JSON.stringify(doc)); } catch (e) {} }
+
+  function prunePresence(room) {
+    var t = now(), p = room.presence || {};
+    Object.keys(p).forEach(function (cid) { if (!p[cid] || !(t - p[cid].ts < TTL)) delete p[cid]; });
+    room.presence = p;
+  }
+  function onlineSet(room) {
+    prunePresence(room);
+    var set = {}, p = room.presence;
+    Object.keys(p).forEach(function (cid) { set[p[cid].userId] = true; });
+    return set;
+  }
+  function publicRoom(r) {
+    var on = onlineSet(r);
+    return {
+      id: r.id, name: r.name, system: r.system, gmName: r.gmName, members: r.members.length,
+      online: r.members.filter(function (m) { return on[m.id]; }).length, round: r.round || 0, local: true
+    };
+  }
+  function roomState(r) {
+    var on = onlineSet(r);
+    return {
+      id: r.id, name: r.name, system: r.system, gmId: r.gmId || null, gmName: r.gmName || 'Мастер',
+      isOpen: !!r.isOpen, inviteCode: r.inviteCode, local: true,
+      members: r.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!on[m.id] }; }),
+      log: (r.log || []).slice(-80), turn: r.turn || null, round: r.round || 0, combat: r.combat || [],
+      notes: r.notes || '', updatedAt: r.updatedAt || now()
+    };
+  }
+  function addLog(room, kind, text, by) {
+    room.log = room.log || [];
+    room.log.push({ id: uid('l'), t: now(), kind: kind, by: by || '', text: String(text).slice(0, 500) });
+    if (room.log.length > 160) room.log = room.log.slice(-160);
+    room.updatedAt = now();
+  }
+  function publicList(doc) {
+    var out = [];
+    Object.keys(doc.rooms).forEach(function (id) {
+      var r = doc.rooms[id];
+      if (r && r.isOpen) out.push(publicRoom(r));
+    });
+    return out;
+  }
+  function findRoom(doc, code) {
+    var key = String(code == null ? '' : code).trim();
+    if (!key) return null;
+    if (doc.rooms[key]) return doc.rooms[key];
+    var up = key.toUpperCase();
+    var ids = Object.keys(doc.rooms);
+    for (var i = 0; i < ids.length; i++) {
+      var r = doc.rooms[ids[i]];
+      if (r && r.inviteCode && String(r.inviteCode).toUpperCase() === up) return r;
+    }
+    return null;
+  }
+  function rollDiceExpr(expr) {
+    var s = String(expr || '').toLowerCase().replace(/\s+/g, '');
+    var m = /^(\d{0,2})d(\d{1,3})([+-]\d{1,3})?$/.exec(s);
+    if (!m) return null;
+    var n = m[1] === '' ? 1 : parseInt(m[1], 10);
+    var sides = parseInt(m[2], 10);
+    if (!n || n > 50 || !sides || sides > 1000) return null;
+    var mod = m[3] ? parseInt(m[3], 10) : 0;
+    var rolls = []; for (var i = 0; i < n; i++) rolls.push(1 + Math.floor(Math.random() * sides));
+    var total = rolls.reduce(function (a, b) { return a + b; }, 0) + mod;
+    return { expr: n + 'd' + sides + (mod >= 0 ? '+' + mod : mod), rolls: rolls, mod: mod, total: total, sides: sides };
+  }
+
+  window.CXLocalRooms = {
+    connect: function (opts) {
+      var user = opts.user, emit = opts.onMessage;
+      var clientId = uid('cli');
+      var myRoom = null;
+      var channel = null;
+      try { if (typeof BroadcastChannel !== 'undefined') channel = new BroadcastChannel(CH); } catch (e) { channel = null; }
+
+      function broadcast() { try { if (channel) channel.postMessage({ type: 'sync', from: clientId }); } catch (e) {} }
+      function touch() {
+        if (!myRoom) return;
+        var doc = readDoc(), room = doc.rooms[myRoom]; if (!room) return;
+        var p = room.presence || {}; room.presence = p;
+        var cur = p[clientId];
+        if (!cur || cur.userId !== user().id) p[clientId] = { userId: user().id, ts: now() };
+        else if (now() - cur.ts >= TOUCH_MS - 600) cur.ts = now();
+        else return;
+        writeDoc(doc); broadcast();
+      }
+      function emitForMe(msgs) { (msgs || []).forEach(function (m) { emit(m); }); }
+      function refreshFromDoc() {
+        var doc = readDoc();
+        if (myRoom) {
+          var room = doc.rooms[myRoom];
+          var meNow = user();
+          if (!room || !meNow || !room.members.some(function (m) { return m.id === meNow.id; })) {
+            var wasId = myRoom; myRoom = null;
+            emit({ type: room ? 'kicked' : 'room_closed', roomId: wasId });
+            emit({ type: 'room_list', rooms: publicList(doc) });
+            return;
+          }
+          emit({ type: 'room_state', room: roomState(room) });
+        } else {
+          emit({ type: 'room_list', rooms: publicList(doc) });
+        }
+      }
+      var refreshTimer = null;
+      function scheduleRefresh() { if (refreshTimer) return; refreshTimer = setTimeout(function () { refreshTimer = null; refreshFromDoc(); }, 30); }
+
+      if (channel) channel.onmessage = function (ev) { if (ev.data && ev.data.type === 'sync' && ev.data.from !== clientId) scheduleRefresh(); };
+      var onStorage = function (e) { if (e.key === KEY) scheduleRefresh(); };
+      window.addEventListener('storage', onStorage);
+
+      var touchTimer = setInterval(touch, TOUCH_MS);
+      var onLeave = function () { removePresence(); };
+      window.addEventListener('pagehide', onLeave);
+      window.addEventListener('beforeunload', onLeave);
+
+      function removePresence() {
+        if (!myRoom) return;
+        var doc = readDoc(), room = doc.rooms[myRoom]; var rid = myRoom; myRoom = null;
+        if (!room) return;
+        if (room.presence) delete room.presence[clientId];
+        prunePresence(room);
+        var anyone = Object.keys(room.presence || {}).length > 0;
+        if (!anyone && !room.isOpen) { delete doc.rooms[rid]; }
+        writeDoc(doc); broadcast();
+      }
+
+      function ensureRoom(doc, msg) {
+        if (!myRoom) { emit({ type: 'error', message: 'Вы не в комнате' }); return null; }
+        var room = doc.rooms[myRoom];
+        if (!room) { myRoom = null; emit({ type: 'error', message: 'Комната не найдена' }); return null; }
+        var member = room.members.filter(function (x) { return x.id === user().id; })[0];
+        if (!member) { myRoom = null; emit({ type: 'error', message: 'Вы не в этой комнате' }); return null; }
+        return { room: room, member: member };
+      }
+
+      function handle(msg) {
+        msg = msg || {};
+        var me = user();
+        if (!me) { emit({ type: 'error', message: 'Нужно войти в аккаунт' }); return; }
+        var doc = readDoc();
+        var out = [];
+        switch (msg.type) {
+          case 'room_list': out.push({ type: 'room_list', rooms: publicList(doc) }); break;
+          case 'ping': out.push({ type: 'pong' }); break;
+          case 'create_room': {
+            var id = roomId8();
+            while (doc.rooms[id]) id = roomId8();
+            var invite = code6();
+            var room = {
+              id: id, name: cleanRoomName(msg.name), system: cleanText(msg.system || 'D&D 5e', 20), gmId: me.id, gmName: me.name,
+              isOpen: msg.isOpen !== false, inviteCode: invite,
+              members: [{ id: me.id, name: me.name, role: 'gm' }],
+              log: [], turn: null, round: 0, combat: [], notes: '', presence: {},
+              createdAt: now(), updatedAt: now()
+            };
+            room.presence[clientId] = { userId: me.id, ts: now() };
+            doc.rooms[id] = room;
+            addLog(room, 'system', me.name + ' создаёт комнату «' + room.name + '».', me.name);
+            if (myRoom && myRoom !== id) removePresenceInDoc(doc);
+            myRoom = id;
+            writeDoc(doc); broadcast();
+            out.push({ type: 'room_created', roomId: id });
+            out.push({ type: 'room_state', room: roomState(room) });
+            break;
+          }
+          case 'join_room': {
+            var r2 = findRoom(doc, msg.roomId);
+            if (!r2) { out.push({ type: 'error', message: 'Комната не найдена. Проверьте код приглашения или ID комнаты.' }); break; }
+            var already = r2.members.some(function (m) { return m.id === me.id; });
+            var code = String(msg.inviteCode || msg.roomId || '').trim().toUpperCase();
+            if (!already && !r2.isOpen && !(code && code === String(r2.inviteCode || '').toUpperCase())) {
+              out.push({ type: 'error', message: 'Комната закрыта. Нужен код приглашения.' }); break;
+            }
+            if (!already) {
+              r2.members.push({ id: me.id, name: me.name, role: r2.gmId === me.id ? 'gm' : 'player' });
+              addLog(r2, 'system', me.name + ' присоединяется к столу.', me.name);
+            }
+            if (myRoom && myRoom !== r2.id) removePresenceInDoc(doc);
+            myRoom = r2.id;
+            r2.presence = r2.presence || {};
+            r2.presence[clientId] = { userId: me.id, ts: now() };
+            r2.members.forEach(function (m) { if (m.id === me.id) m.name = me.name; });
+            writeDoc(doc); broadcast();
+            out.push({ type: 'room_state', room: roomState(r2) });
+            break;
+          }
+          case 'leave_room': {
+            removePresenceInDoc(doc);
+            writeDoc(doc); broadcast();
+            out.push({ type: 'room_list', rooms: publicList(doc) });
+            break;
+          }
+          default: {
+            var ctx = ensureRoom(doc, msg); if (!ctx) break;
+            var room3 = ctx.room, member = ctx.member;
+            if (msg.type === 'chat') {
+              var text = cleanText(msg.text, 400); if (!text) break;
+              addLog(room3, 'chat', text, me.name);
+            } else if (msg.type === 'dice') {
+              var r = rollDiceExpr(msg.expr);
+              if (!r) { out.push({ type: 'error', message: 'Формат броска: 2d6+3' }); break; }
+              var dtxt = me.name + ' бросает ' + r.expr + ': ' + r.rolls.join(' + ') + (r.mod ? (r.mod > 0 ? ' + ' + r.mod : ' ' + r.mod) : '') + ' = ' + r.total;
+              addLog(room3, 'dice', dtxt, me.name);
+            } else if (msg.type === 'combat_add') {
+              var cname = cleanText(msg.name, 40); if (!cname) break;
+              var hp = Math.max(1, Math.min(999, parseInt(msg.hp, 10) || 10));
+              var init = parseInt(msg.init, 10);
+              room3.combat = room3.combat || [];
+              room3.combat.push({ id: uid('c'), name: cname, hp: hp, maxHp: hp, init: isFinite(init) ? init : null, active: false });
+              if (room3.combat.length === 1 && room3.turn === null) room3.turn = room3.combat[0].id;
+              addLog(room3, 'system', me.name + ' добавляет в бой: ' + cname + ' (HP ' + hp + ').', me.name);
+            } else if (msg.type === 'combat_remove') {
+              room3.combat = (room3.combat || []).filter(function (c) { return c.id !== msg.id; });
+              if (room3.turn === msg.id) room3.turn = room3.combat[0] ? room3.combat[0].id : null;
+            } else if (msg.type === 'combat_damage' || msg.type === 'combat_heal') {
+              var c = (room3.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!c) break;
+              var amount = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
+              if (msg.type === 'combat_damage') {
+                c.hp = Math.max(0, c.hp - amount);
+                addLog(room3, 'combat', me.name + ': ' + c.name + ' получает ' + amount + ' урона (осталось HP ' + c.hp + ').', me.name);
+              } else {
+                c.hp = Math.min(c.maxHp, c.hp + amount);
+                addLog(room3, 'combat', me.name + ' лечит ' + c.name + ' на ' + amount + ' HP (сейчас ' + c.hp + ').', me.name);
+              }
+            } else if (msg.type === 'combat_init') {
+              var ci = (room3.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!ci) break;
+              var roll = 1 + Math.floor(Math.random() * 20);
+              ci.init = roll;
+              addLog(room3, 'dice', me.name + ' бросает инициативу для ' + ci.name + ': d20 = ' + roll, me.name);
+            } else if (msg.type === 'combat_next') {
+              if (!room3.combat || !room3.combat.length) break;
+              var ordered = room3.combat.slice().sort(function (a, b) { return (b.init == null ? -1 : b.init) - (a.init == null ? -1 : a.init); });
+              var idx = ordered.findIndex(function (x) { return x.id === room3.turn; });
+              idx++;
+              if (idx >= ordered.length) { idx = 0; room3.round = (room3.round || 0) + 1; }
+              room3.combat = ordered;
+              room3.turn = ordered[idx].id;
+              if (!room3.round) room3.round = 1;
+              addLog(room3, 'system', 'Ход: ' + ordered[idx].name + ' (раунд ' + room3.round + ').', me.name);
+            } else if (msg.type === 'combat_reset') {
+              room3.combat = []; room3.turn = null; room3.round = 0;
+              addLog(room3, 'system', me.name + ' завершает бой.', me.name);
+            } else if (msg.type === 'notes') {
+              room3.notes = String(msg.notes || '').slice(0, 4000);
+              addLog(room3, 'system', me.name + ' обновляет заметки мастера.', me.name);
+            } else if (msg.type === 'kick') {
+              if (member.role !== 'gm') { out.push({ type: 'error', message: 'Только мастер может исключать игроков' }); break; }
+              var km = (room3.members || []).filter(function (x) { return x.id === msg.userId; })[0];
+              if (!km || km.role === 'gm') break;
+              room3.members = room3.members.filter(function (x) { return x.id !== msg.userId; });
+              if (room3.presence) Object.keys(room3.presence).forEach(function (cid) { if (room3.presence[cid] && room3.presence[cid].userId === msg.userId) delete room3.presence[cid]; });
+              addLog(room3, 'system', km.name + ' исключён из комнаты.', me.name);
+            } else {
+              out.push({ type: 'error', message: 'Неизвестное действие' }); break;
+            }
+            writeDoc(doc); broadcast();
+            out.push({ type: 'room_state', room: roomState(room3) });
+          }
+        }
+        emitForMe(out);
+      }
+
+      function removePresenceInDoc(doc) {
+        if (!myRoom) return;
+        var room = doc.rooms[myRoom]; var rid = myRoom; myRoom = null;
+        if (!room) return;
+        if (room.presence) delete room.presence[clientId];
+        prunePresence(room);
+        if (Object.keys(room.presence || {}).length === 0 && !room.isOpen) delete doc.rooms[rid];
+      }
+
+      return {
+        local: true,
+        send: handle,
+        list: function () { return publicList(readDoc()); },
+        roomId: function () { return myRoom; },
+        close: function () {
+          removePresence();
+          clearInterval(touchTimer);
+          window.removeEventListener('storage', onStorage);
+          window.removeEventListener('pagehide', onLeave);
+          window.removeEventListener('beforeunload', onLeave);
+          try { if (channel) channel.close(); } catch (e) {}
+        }
+      };
+    }
+  };
+})();

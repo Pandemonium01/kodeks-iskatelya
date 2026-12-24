@@ -177,6 +177,7 @@ class WSConn {
     try { this.socket.end(); } catch (e) {}
   }
   onData(chunk) {
+    this.alive = true;
     this.buffer = Buffer.concat([this.buffer, chunk]);
     while (this.buffer.length >= 2) {
       const b0 = this.buffer[0], b1 = this.buffer[1];
@@ -406,13 +407,25 @@ function publicRoomList() {
   });
 }
 
-function joinRoom(conn, roomId, inviteCode) {
+function findRoomByCode(code) {
+  const key = String(code == null ? '' : code).trim();
+  if (!key) return null;
+  if (rooms.has(key)) return rooms.get(key);
+  const up = key.toUpperCase();
+  for (const r of rooms.values()) { if (r.inviteCode && String(r.inviteCode).toUpperCase() === up) return r; }
+  return null;
+}
+
+function joinRoom(conn, roomCode, inviteCode) {
   if (!conn.user) throw new Error('Нужно войти в аккаунт');
-  const room = rooms.get(roomId); if (!room) { conn.send({ type: 'error', message: 'Комната не найдена' }); return; }
+  const room = findRoomByCode(roomCode);
+  if (!room) { conn.send({ type: 'error', message: 'Комната не найдена. Проверьте код приглашения или ID комнаты.' }); return; }
+  const roomId = room.id;
   const already = room.members.find(function (m) { return m.id === conn.user.id; });
   if (!already) {
-    if (!room.isOpen && !(inviteCode && String(inviteCode).toUpperCase() === room.inviteCode)) { conn.send({ type: 'error', message: 'Комната закрыта. Нужен код приглашения.' }); return; }
-    room.members.push({ id: conn.user.id, name: conn.user.name, role: 'player', online: true });
+    const code = String(inviteCode || roomCode || '').trim().toUpperCase();
+    if (!room.isOpen && !(code && code === String(room.inviteCode || '').toUpperCase())) { conn.send({ type: 'error', message: 'Комната закрыта. Нужен код приглашения.' }); return; }
+    room.members.push({ id: conn.user.id, name: conn.user.name, role: room.gmId === conn.user.id ? 'gm' : 'player', online: true });
     addLog(room, 'system', conn.user.name + ' присоединяется к столу.', conn.user.name);
   }
   if (conn.roomId && conn.roomId !== roomId) leaveRoom(conn);

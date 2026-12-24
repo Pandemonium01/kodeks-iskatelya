@@ -178,6 +178,111 @@ function keyFromText(text) {
   }
   return '';
 }
+/* Правила навыков: списки навыков классов (PHB 2014) и число навыков из текста класса */
+const SKILL_POOLS = {
+  'Варвар': ['Атлетика', 'Выживание', 'Запугивание', 'Природа', 'Восприятие', 'Уход за животными'],
+  'Бард': null,
+  'Жрец': ['История', 'Медицина', 'Проницательность', 'Религия', 'Убеждение'],
+  'Друид': ['Магия', 'Уход за животными', 'Проницательность', 'Медицина', 'Природа', 'Восприятие', 'Религия', 'Выживание'],
+  'Воин': ['Акробатика', 'Атлетика', 'Восприятие', 'Выживание', 'Запугивание', 'История', 'Проницательность', 'Уход за животными'],
+  'Монах': ['Акробатика', 'Атлетика', 'История', 'Проницательность', 'Религия', 'Скрытность'],
+  'Паладин': ['Атлетика', 'Проницательность', 'Запугивание', 'Медицина', 'Убеждение', 'Религия'],
+  'Следопыт': ['Атлетика', 'Восприятие', 'Выживание', 'Проницательность', 'Природа', 'Скрытность', 'Уход за животными'],
+  'Плут': ['Акробатика', 'Атлетика', 'Восприятие', 'Обман', 'Запугивание', 'Анализ', 'Ловкость рук', 'Проницательность', 'Убеждение', 'Скрытность'],
+  'Чародей': ['Магия', 'Обман', 'Запугивание', 'Проницательность', 'Убеждение', 'Религия'],
+  'Колдун': ['Магия', 'Обман', 'Запугивание', 'История', 'Анализ', 'Природа', 'Религия'],
+  'Волшебник': ['Магия', 'История', 'Проницательность', 'Медицина', 'Анализ', 'Религия'],
+  'Изобретатель': ['Анализ', 'История', 'Ловкость рук', 'Магия', 'Медицина', 'Природа', 'Восприятие', 'Проницательность']
+};
+const MC_SKILL_CLASSES = { 'Бард': 1, 'Плут': 1, 'Следопыт': 1 };
+function parseSkillCount(text) {
+  const m = /Навыки[:\s]*Выберите\s+([^\n]{0,40})/i.exec(text);
+  const seg = (m ? m[1] : '').toLowerCase();
+  const map = { 'один': 1, 'одну': 1, 'одно': 1, 'два': 2, 'две': 2, 'три': 3, 'четыре': 4, 'пять': 5 };
+  const wm = /(один|одну|одно|два|две|три|четыре|пять|\d)/.exec(seg);
+  if (wm) return map[wm[1]] || parseInt(wm[1], 10) || null;
+  return null;
+}
+function buildSkillRule(name, text, official) {
+  let count = parseSkillCount(text);
+  if (!count) count = 2;
+  const hasPool = official && Object.prototype.hasOwnProperty.call(SKILL_POOLS, name) && SKILL_POOLS[name];
+  const pool = hasPool ? SKILL_POOLS[name].slice() : null;
+  const mc = (official && MC_SKILL_CLASSES[name]) ? 1 : 0;
+  return { count: count, pool: pool, mc: mc };
+}
+
+/* Правила заклинаний: разбор таблицы уровней класса (заговоры, известные заклинания, макс. уровень ячеек) */
+function tablesOf(html) {
+  const out = [];
+  const re = /<table[^>]*>([\s\S]*?)<\/table>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const rows = [];
+    const rr = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    let r;
+    while ((r = rr.exec(m[1]))) {
+      const cells = [];
+      const cr = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+      let cd;
+      while ((cd = cr.exec(r[1]))) cells.push(oneLine(plain(cd[1])));
+      rows.push(cells);
+    }
+    out.push(rows);
+  }
+  return out;
+}
+function cellNum(v) {
+  if (v == null) return null;
+  const s = String(v).trim();
+  if (!s || s === '-' || s === '—' || s === '–') return null;
+  const m = /^[+]?(\d+)/.exec(s);
+  return m ? parseInt(m[1], 10) : null;
+}
+function parseSpellRule(html, text) {
+  const ts = tablesOf(html);
+  for (const rows of ts) {
+    if (!rows.length) continue;
+    const hdr = rows[0], hs = hdr.join(' | ');
+    if (!/^Уровень/i.test(hdr[0] || '')) continue;
+    if (!/Ячейки заклинаний/i.test(hs)) continue;
+    if (!(/Бонус мастерства/i.test(hs) && /Умения/i.test(hs))) continue;
+    const iB = hdr.findIndex((h) => /Бонус мастерства/i.test(h));
+    const iC = hdr.findIndex((h) => /Известные заговоры/i.test(h));
+    const iK = hdr.findIndex((h) => /^Известные заклинания/i.test(h) && !/заговоры/i.test(h));
+    const iS = hdr.findIndex((h) => /Ячейки заклинаний/i.test(h));
+    const iL = hdr.findIndex((h) => /Уровень ячеек/i.test(h));
+    const data = rows.filter((r) => r.length > 1 && iB >= 0 && /^[+-]\d+$/.test(String(r[iB] || '').trim()));
+    if (data.length < 20) continue;
+    const lvls = data.map((r) => parseInt(r[0], 10)).filter((v) => v >= 1 && v <= 20);
+    if (lvls.length < 20) continue;
+    const cantrips = new Array(21).fill(0), maxLevel = new Array(21).fill(0), known = new Array(21).fill(0);
+    const hasKnown = iK >= 0;
+    for (const r of data) {
+      const lv = parseInt(r[0], 10);
+      if (!(lv >= 1 && lv <= 20)) continue;
+      if (iC >= 0) { const v = cellNum(r[iC]); if (v != null) cantrips[lv] = v; }
+      if (hasKnown) { const v = cellNum(r[iK]); known[lv] = v == null ? 0 : v; }
+      if (iL >= 0) { const sl = cellNum(r[iL]); maxLevel[lv] = sl == null ? 0 : sl; }
+      else {
+        const cells = r.slice(iS);
+        maxLevel[lv] = cells.reduce((mx, v, idx) => { const n = cellNum(v); return (n != null && n > 0) ? Math.max(mx, idx + 1) : mx; }, 0);
+      }
+    }
+    const anySpell = maxLevel.some((v) => v > 0) || cantrips.some((v) => v > 0);
+    if (!anySpell) return null;
+    if (hasKnown) return { kind: 'known', cantrips, known, maxLevel, ability: null, half: false };
+    const pm = /модификатору\s+(Интеллекта|Мудрости|Харизмы)\s*\+\s*(половин|уровень|уровня)/i.exec(text);
+    let ability = null, half = false;
+    if (pm) {
+      ability = /Интеллекта/.test(pm[1]) ? 'int' : /Мудрости/.test(pm[1]) ? 'wis' : 'cha';
+      half = /половин/i.test(pm[2]);
+    }
+    return { kind: 'prepared', cantrips, known: null, maxLevel, ability: ability, half: half };
+  }
+  return null;
+}
+
 function buildClass(rec, flags) {
   const t = splitTitle(rec.title);
   const html = String(rec.html || '');
@@ -201,7 +306,11 @@ function buildClass(rec, flags) {
   let hit = '';
   const hm = /Кость\s+[Хх]итов[:\s]*([^\n]{0,60})/.exec(text);
   if (hm) hit = oneLine(hm[1]).slice(0, 60);
-  return { name: t.name, en: t.en, src: rec.source || '', hb: !!rec.homebrew, pack: !!(flags && flags.pack), die, key, armor, saves, hit, text: text.slice(0, 12000) };
+  const official = !rec.homebrew && !(flags && flags.pack);
+  const skillRule = buildSkillRule(t.name, text, official);
+  let spellRule = parseSpellRule(html, text);
+  if (!spellRule && official) spellRule = { kind: 'none', cantrips: new Array(21).fill(0), known: null, maxLevel: new Array(21).fill(0), ability: null, half: false };
+  return { name: t.name, en: t.en, src: rec.source || '', hb: !!rec.homebrew, pack: !!(flags && flags.pack), die, key, armor, saves, hit, skillRule, spellRule, text: text.slice(0, 12000) };
 }
 
 /* ---------- Заклинания / предметы ---------- */
@@ -266,5 +375,7 @@ console.log('flex-only races:', flexOnly.length, flexOnly.slice(0, 10).map((r) =
 console.log('elf test:', JSON.stringify({ name: allR.find(r => r.name === 'Эльф' && !r.hb)?.bonus, subs: allR.find(r => r.name === 'Эльф' && !r.hb)?.subs?.map(s => s.name + '=' + bonusText(s.bonus) + (s.flex ? '/flex' : '')) }));
 console.log('dwarf test:', JSON.stringify({ name: allR.find(r => r.name === 'Дварф' && !r.hb)?.bonus, flex: allR.find(r => r.name === 'Дварф' && !r.hb)?.flex, subs: allR.find(r => r.name === 'Дварф' && !r.hb)?.subs?.map(s => s.name + '=' + bonusText(s.bonus) + (s.flex ? '/flex' : '')) }));
 console.log('classes:', allC.length, 'no-key:', allC.filter(c => c.key === 'str' && !BASE_CLASS_META[c.name]).length, 'dies:', allC.map(c => c.name + ' d' + c.die + ' ' + c.key + ' a' + c.armor).join(' | ').slice(0, 900));
+console.log('SKILL RULES:', allC.map(c => c.name + ': есть=' + (c.skillRule ? c.skillRule.count : '?') + (c.skillRule && c.skillRule.pool ? ' из ' + c.skillRule.pool.length : ' любые') + (c.skillRule && c.skillRule.mc ? ' mc+' + c.skillRule.mc : '')).join(' | '));
+console.log('SPELL RULES:', allC.map(c => c.name + ': ' + (c.spellRule ? c.spellRule.kind + (c.spellRule.kind === 'prepared' ? '(' + c.spellRule.ability + (c.spellRule.half ? ',half' : '') + ')' : '') + ' c1=' + c.spellRule.cantrips[1] + ' k1=' + (c.spellRule.known ? c.spellRule.known[1] : '-') + ' k5=' + (c.spellRule.known ? c.spellRule.known[5] : '-') + ' L5=' + c.spellRule.maxLevel[5] + ' L20=' + c.spellRule.maxLevel[20] : 'нет (лимит не применяется)')).join(' | '));
 console.log('spells:', out.spells.length, 'hb:', out.spells.filter(s => s.hb).length, 'pack:', out.spells.filter(s => s.pack).length, 'items:', out.items.length);
 console.log('file size MB:', (js.length / 1048576).toFixed(2));

@@ -700,3 +700,14 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-info { grid-template-columns: minmax(0, 1fr); }
 .cx-info > * { min-width: 0; }
 .cx-info-tags .cx-pill, .cx-sheet-tags .cx-pill { white-space: normal; line-height: 1.35; max-width: 100%; }
+
+/* Конструктор героя: правила — лимиты навыков и заклинаний */
+.cx-rule-line { margin: 0 0 8px; font-size: 0.84rem; line-height: 1.45; color: var(--ink-2); }
+.cx-rule-line strong { color: var(--ink); }
+.cx-over { color: var(--crimson) !important; font-weight: 800; }
+.cx-check-line { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 0.84rem; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.cx-check-line input { width: 16px; height: 16px; flex: none; accent-color: var(--teal); margin: 0; }
+.cx-skill-chk.is-pool { border-color: rgba(31, 90, 88, 0.35); background: rgba(31, 90, 88, 0.06); }
+.cx-pick-row.is-locked { opacity: 0.62; }
+.cx-pick-row.is-locked .cx-pick-act { color: var(--muted); }
+.cx-pick-main .cx-pill { padding: 1px 7px; font-size: 0.64rem; vertical-align: middle; }

@@ -3,7 +3,7 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '' };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null };
   var lobby = $('#game-lobby'), roomView = $('#game-room');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -17,7 +17,40 @@
     return proto + '//' + location.host + '/ws';
   }
 
+  // В локальном режиме (без сервера) гостю выдаётся своё имя на каждую вкладку,
+  // чтобы в двух вкладках/окнах одного браузера можно было играть за разных участников.
+  function localRoomIdentity() {
+    var u = API.user();
+    if (u && !u.guest) return u;
+    var sid = '';
+    try { sid = sessionStorage.getItem('codex_room_guest_id') || ''; } catch (e) {}
+    if (!sid) {
+      sid = Math.random().toString(36).slice(2, 6).toUpperCase();
+      try { sessionStorage.setItem('codex_room_guest_id', sid); } catch (e) {}
+    }
+    var base = (u && u.guest && u.displayName) ? 'Гость' : 'Гость';
+    var nm = base + ' ' + sid;
+    return { id: 'guest_' + sid, login: 'guest_' + sid, name: nm, displayName: nm, guest: true, localGuest: true };
+  }
+
+  function connectLocal() {
+    if (!state.me) { showLoginRequired(); return; }
+    if (!window.CXLocalRooms) { showBanner('Локальный модуль комнат не загрузился — обновите страницу.'); return; }
+    hideOffline();
+    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. Для игры с друзьями по сети запустите <code>server.js</code> (start.bat).</span>');
+    state.authed = true; state.wsOpen = true; state.connectedOnce = true;
+    state.localConn = window.CXLocalRooms.connect({
+      user: function () { return state.me || API.user(); },
+      onMessage: function (msg) { handle(msg); }
+    });
+    var list = state.localConn.list();
+    handle({ type: 'hello', rooms: list });
+    handle({ type: 'auth_ok', user: state.me, rooms: list });
+    if (state.wantRoom) state.localConn.send({ type: 'join_room', roomId: state.wantRoom, inviteCode: '' });
+  }
+
   function connect() {
+    if (state.localMode) { connectLocal(); return; }
     if (!API.online()) { showOffline(); return; }
     if (!state.me || state.me.guest) { showLoginRequired(); return; }
     hideOffline();
@@ -44,18 +77,27 @@
   }
 
   function send(obj) {
+    if (state.localConn) { state.localConn.send(obj); return true; }
     if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
     toast('Нет соединения с игровым столом. Подождите секунду…');
     return false;
   }
 
+  function showBanner(html) { var el = $('#game-offline'); if (!el) return; el.hidden = false; el.innerHTML = html; }
   function showOffline(msg) {
     var el = $('#game-offline'); if (!el) return;
     el.hidden = false;
     el.innerHTML = '<span>' + esc(msg || (API.online() ? 'Игровой стол доступен после входа в аккаунт.' : 'Страница открыта как файл. Запустите start.bat (или node server.js) и откройте http://127.0.0.1:3000/game.html — тогда заработает мультиплеер.')) + '</span>' + (API.online() ? '<a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('game.html') + '">Войти</a>' : '<span class="cx-pill">Нужен сервер</span>');
   }
   function hideOffline() { var el = $('#game-offline'); if (el) el.hidden = true; }
-  function showLoginRequired() { showOffline('Чтобы создавать комнаты и играть с друзьями, войдите в аккаунт.'); lobby.hidden = false; roomView.hidden = true; }
+  function showLoginRequired() {
+    showBanner('<span>' + esc(state.localMode
+      ? 'Чтобы создавать комнаты и играть, войдите в аккаунт. Сайт открыт без сервера, поэтому доступны локальные комнаты (между вкладками этого браузера); аккаунт тоже локальный — зарегистрироваться или войти можно на странице входа.'
+      : 'Чтобы создавать комнаты и играть с друзьями, войдите в аккаунт.') + '</span><a class="cx-btn cx-btn-primary cx-btn-sm" href="' + API.loginUrl('game.html') + '">Войти</a>');
+    lobby.hidden = false; roomView.hidden = true;
+    var rl = $('#room-list');
+    if (rl && !state.rooms.length) rl.innerHTML = '<div class="cx-empty" style="padding:20px 8px"><p style="margin:0">Войдите в аккаунт, чтобы увидеть открытые комнаты и создать свою.</p></div>';
+  }
 
   function handle(msg) {
     switch (msg.type) {
@@ -81,6 +123,10 @@
         state.room = null; state.wantRoom = null;
         try { history.replaceState(null, '', 'game.html'); } catch (e) {}
         renderLobby(); toast('Вас исключили из комнаты.'); break;
+      case 'room_closed':
+        state.room = null; state.wantRoom = null;
+        try { history.replaceState(null, '', 'game.html'); } catch (e) {}
+        renderLobby(); toast('Комната закрыта: в ней не осталось участников.'); break;
       case 'error':
         toast(msg.message || 'Ошибка'); if (!state.room) { var m = $('#join-code-msg'); if (m) m.textContent = msg.message || ''; var cm = $('#create-room-msg'); if (cm) cm.textContent = msg.message || ''; }
         break;
@@ -167,7 +213,7 @@
     roomView.innerHTML =
       '<div class="cx-paper cx-room-title">' +
         '<div><h1>' + esc(room.name) + '</h1><p>' + esc(room.system || 'D&D 5e') + ' · мастер ' + esc(room.gmName) + ' · код приглашения <span class="cx-invite-code" id="invite-code">' + esc(room.inviteCode) + '</span> <button type="button" class="cx-mini-btn" id="copy-invite">копировать</button></p></div>' +
-        '<div class="cx-game-topbar"><span class="cx-pill ' + (state.wsOpen ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status">' + (state.wsOpen ? 'на связи' : 'переподключение…') + '</span><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
+        '<div class="cx-game-topbar"><span class="cx-pill ' + (state.wsOpen ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status" title="' + (state.localMode ? 'Локальный режим: комната синхронизируется между вкладками и окнами этого браузера' : 'Соединение с сервером игрового стола') + '">' + (state.localMode ? 'локальный стол' : (state.wsOpen ? 'на связи' : 'переподключение…')) + '</span><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
       '</div>' +
       '<div class="cx-game-wrap" style="margin-top:14px">' +
         '<div class="cx-game-col">' +
@@ -242,7 +288,6 @@
   }
 
   async function loadHeroes() {
-    if (!API.online()) { state.heroes = []; return; }
     if (!state.me || state.me.guest) { state.heroes = []; renderRoom(); return; }
     try { var data = await API.get('/api/characters'); state.heroes = data.characters || []; } catch (e) { state.heroes = []; }
     renderRoom();
@@ -252,10 +297,14 @@
     bindLobby();
     var q = new URLSearchParams(location.search);
     var roomParam = q.get('room');
+    var mode = 'local';
+    try { mode = await API.mode(); } catch (e) {}
+    state.localMode = (mode === 'local');
+    state.me = state.localMode ? localRoomIdentity() : API.user();
+    if (!state.me || (!state.localMode && state.me.guest)) { showLoginRequired(); return; }
+    if (roomParam) state.wantRoom = roomParam;
     await loadHeroes();
-    if (API.online() && !API.user()) { showLoginRequired(); return; }
     connect();
-    if (roomParam && state.me) state.wantRoom = roomParam;
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
