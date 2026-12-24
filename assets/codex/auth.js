@@ -82,7 +82,9 @@
           redirect();
         }
       } catch (err) {
-        showError(err.message || 'Не удалось выполнить действие.');
+        var msg = err.message || 'Не удалось выполнить действие.';
+        if (err.status === 404 || err.status === 405 || err.status === 501) msg = 'Это опубликованная версия без сервера: вход и регистрация работают только при локальном запуске (start.bat или node server.js). Кодекс, избранное и «Мои записи» доступны в браузере.';
+        showError(msg);
       } finally {
         btn.disabled = false; btn.textContent = mode === 'login' ? 'Войти' : 'Создать аккаунт';
       }

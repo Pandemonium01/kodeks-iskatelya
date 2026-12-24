@@ -109,14 +109,32 @@
   }
 
   // ---------- Загрузка данных ----------
+  var DATA_PARTS = ['data/d1-core.js', 'data/d2-spells-items.js', 'data/d3-articles.js', 'data/d4-bestiary-1.js', 'data/d4-bestiary-2.js', 'data/d4-bestiary-3.js', 'data/d4-bestiary-4.js', 'data/d5-bestiary-hb.js'];
   function loadData() {
     return new Promise(function (resolve, reject) {
       if (window.CODEX_DATA) return resolve(window.CODEX_DATA);
-      var s = document.createElement('script');
-      s.src = 'data/codex-data.js';
-      s.onload = function () { window.CODEX_DATA ? resolve(window.CODEX_DATA) : reject(new Error('Данные не загружены')); };
-      s.onerror = function () { reject(new Error('Файл data/codex-data.js не найден')); };
-      document.head.appendChild(s);
+      var pending = DATA_PARTS.length, error = null;
+      function done() {
+        if (--pending > 0 || error) return;
+        var parts = window.__CODEX_PARTS || [];
+        if (!parts.length) { reject(new Error('Данные не загружены')); return; }
+        var data = {};
+        parts.forEach(function (part) {
+          Object.keys(part).forEach(function (k) {
+            if (Array.isArray(part[k]) && Array.isArray(data[k])) data[k] = data[k].concat(part[k]);
+            else data[k] = part[k];
+          });
+        });
+        window.CODEX_DATA = data;
+        resolve(data);
+      }
+      DATA_PARTS.forEach(function (u) {
+        var s = document.createElement('script');
+        s.src = u; s.async = false;
+        s.onload = done;
+        s.onerror = function () { if (!error) { error = new Error('Файл ' + u + ' не найден'); reject(error); } };
+        document.head.appendChild(s);
+      });
     });
   }
 
