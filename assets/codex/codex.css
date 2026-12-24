@@ -690,3 +690,13 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
   .cx-picker-controls { grid-template-columns: 1fr; }
   .cx-abilities-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Конструктор: не даём длинным спискам в select распирать колонку на узких экранах */
+.cx-builder-layout > * { min-width: 0; }
+.cx-form-card, .cx-form-section, .cx-form-grid, .cx-field, .cx-picker-controls > * { min-width: 0; }
+.cx-field > * { min-width: 0; max-width: 100%; }
+.cx-info { min-width: 0; }
+.cx-info-text { overflow-wrap: anywhere; }
+.cx-info { grid-template-columns: minmax(0, 1fr); }
+.cx-info > * { min-width: 0; }
+.cx-info-tags .cx-pill, .cx-sheet-tags .cx-pill { white-space: normal; line-height: 1.35; max-width: 100%; }
