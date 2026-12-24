@@ -3,58 +3,142 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var AB = [['str', 'Сила', 'СИЛ'], ['dex', 'Ловкость', 'ЛОВ'], ['con', 'Выносливость', 'ВЫН'], ['int', 'Интеллект', 'ИНТ'], ['wis', 'Мудрость', 'МДР'], ['cha', 'Харизма', 'ХАР']];
-  var BASE_RACES = [
-    { name: 'Человек', str: 1, dex: 1, con: 1, int: 1, wis: 0, cha: 0, speed: 30 },
-    { name: 'Высший эльф', str: 0, dex: 2, con: 0, int: 1, wis: 0, cha: 0, speed: 30 },
-    { name: 'Холмовой дварф', str: 0, dex: 0, con: 2, int: 0, wis: 1, cha: 0, speed: 25 },
-    { name: 'Полурослик', str: 0, dex: 2, con: 0, int: 0, wis: 0, cha: 1, speed: 25 },
-    { name: 'Полуорк', str: 2, dex: 0, con: 1, int: 0, wis: 0, cha: 0, speed: 30 },
-    { name: 'Драконорожденный', str: 2, dex: 0, con: 0, int: 0, wis: 0, cha: 1, speed: 30 },
-    { name: 'Гном', str: 0, dex: 1, con: 0, int: 2, wis: 0, cha: 0, speed: 25 },
-    { name: 'Полуэльф', str: 0, dex: 1, con: 0, int: 1, wis: 0, cha: 2, speed: 30 },
-    { name: 'Тифлинг', str: 0, dex: 0, con: 0, int: 1, wis: 0, cha: 2, speed: 30 },
-    { name: 'Гоблин', str: 0, dex: 2, con: 1, int: 0, wis: 0, cha: 0, speed: 30 },
-    { name: 'Орк', str: 2, dex: 0, con: 1, int: 0, wis: 0, cha: 0, speed: 30 }
-  ];
-  var BASE_CLASSES = [
-    { name: 'Воин', die: 10, key: 'str', armor: 2 }, { name: 'Варвар', die: 12, key: 'str', armor: 1 },
-    { name: 'Паладин', die: 10, key: 'str', armor: 2 }, { name: 'Следопыт', die: 10, key: 'dex', armor: 2 },
-    { name: 'Плут', die: 8, key: 'dex', armor: 1 }, { name: 'Монах', die: 8, key: 'dex', armor: 0 },
-    { name: 'Жрец', die: 8, key: 'wis', armor: 2 }, { name: 'Друид', die: 8, key: 'wis', armor: 1 },
-    { name: 'Волшебник', die: 6, key: 'int', armor: 0 }, { name: 'Изобретатель', die: 8, key: 'int', armor: 1 },
-    { name: 'Бард', die: 8, key: 'cha', armor: 1 }, { name: 'Колдун', die: 8, key: 'cha', armor: 1 },
-    { name: 'Чародей', die: 6, key: 'cha', armor: 0 }
-  ];
+  var AB = [['str', 'Сила', 'СИЛ'], ['dex', 'Ловкость', 'ЛОВ'], ['con', 'Телосложение', 'ВЫН'], ['int', 'Интеллект', 'ИНТ'], ['wis', 'Мудрость', 'МДР'], ['cha', 'Харизма', 'ХАР']];
+  var AB_LABEL = { str: 'Сила', dex: 'Ловкость', con: 'Телосложение', int: 'Интеллект', wis: 'Мудрость', cha: 'Харизма' };
+  var B = window.CODEX_BUILDER || { races: [], classes: [], skills: [], spells: [], items: [] };
   var GUEST_KEY = 'codex_guest_heroes_v1';
-  var state = { races: BASE_RACES.slice(), classes: BASE_CLASSES.slice(), heroes: [], editingId: null, user: API.user(), online: API.online() };
+  var LIMIT = { skills: 600, spells: 2000, items: 1500 };
+  var LIMIT_LABEL = { skills: 'навыков', spells: 'заклинаний', items: 'снаряжения' };
+  var LEGACY_RACES = {
+    'Высший эльф': { race: 'Эльф', sub: 'Высший эльф' }, 'Лесной эльф': { race: 'Эльф', sub: 'Лесной эльф' },
+    'Тёмный эльф': { race: 'Эльф', sub: 'Тёмный эльф (дроу)' }, 'Холмовой дварф': { race: 'Дварф' },
+    'Горный дварф': { race: 'Дварф' }, 'Коренастый полурослик': { race: 'Полурослик', sub: 'Коренастый' }
+  };
+  var state = {
+    races: (B.races || []).slice(), classes: (B.classes || []).slice(), skills: (B.skills || []).slice(),
+    spells: (B.spells || []).slice(), items: (B.items || []).slice(), spellMap: {}, itemMap: {},
+    heroes: [], editingId: null, user: API.user(), online: API.online(),
+    sel: { skills: {}, spells: [], items: [] },
+    sp: { q: '', cls: '', lvl: '' }, it: { q: '', type: '', rar: '' }
+  };
 
   function mod(v) { return Math.floor((v - 10) / 2); }
   function sgn(n) { return (n >= 0 ? '+' : '') + n; }
+  function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function toast(msg) { var t = $('#cx-toast'); if (!t) return; t.textContent = msg; t.classList.add('is-visible'); clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('is-visible'); }, 2800); }
   function guestHeroes() { try { var a = JSON.parse(localStorage.getItem(GUEST_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function saveGuestHeroes(list) { try { localStorage.setItem(GUEST_KEY, JSON.stringify(list)); } catch (e) {} }
+  function splitList(s) { return String(s || '').split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function bonusText(bonus, flex) {
+    var parts = AB.filter(function (a) { return bonus && +bonus[a[0]]; }).map(function (a) { return AB_LABEL[a[0]] + ' +' + bonus[a[0]]; });
+    if (flex) parts.push('гибкий бонус: распределите +2/+1 (или +1/+1/+1) по выбору');
+    return parts.join(', ');
+  }
 
   var form = $('#hero-form');
-  function fillSelect(sel, arr, placeholder, selectedIdx) {
-    sel.innerHTML = (placeholder ? '<option value="">' + placeholder + '</option>' : '') + arr.map(function (x, i) { return '<option value="' + i + '">' + esc(x.name) + (x.custom ? ' · своя' : '') + '</option>'; }).join('');
-    if (selectedIdx != null) sel.value = String(selectedIdx);
-  }
-  function fillSelects() {
-    var rIdx = parseInt($('#hero-race').value, 10); if (!isFinite(rIdx) || rIdx < 0) rIdx = 0;
-    var cIdx = parseInt($('#hero-cls').value, 10); if (!isFinite(cIdx) || cIdx < 0) cIdx = 0;
-    var mVal = $('#hero-multiclass').value;
-    fillSelect($('#hero-race'), state.races, null, rIdx);
-    fillSelect($('#hero-cls'), state.classes, null, cIdx);
-    fillSelect($('#hero-multiclass'), state.classes, 'Без второго класса', mVal === '' ? '' : (isFinite(parseInt(mVal, 10)) ? mVal : ''));
+  function raceAt() { var i = parseInt(form.elements.race.value, 10); return state.races[isFinite(i) ? i : 0] || state.races[0] || null; }
+  function subAt() { var r = raceAt(); var subs = (r && r.subs) || []; var v = form.elements.subrace.value; if (v === '' || !subs[parseInt(v, 10)]) return null; return subs[parseInt(v, 10)]; }
+  function classAt(sel) { var i = parseInt(sel.value, 10); return state.classes[isFinite(i) ? i : 0] || state.classes[0] || null; }
+  function totalBonus() {
+    var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, r = raceAt(), s = subAt();
+    [r, s].forEach(function (x) { if (x && x.bonus) AB.forEach(function (a) { out[a[0]] += (+x.bonus[a[0]] || 0); }); });
+    return out;
   }
 
+  /* ---------- Селекты ---------- */
+  function optionGroups(list, labelOf, selected) {
+    var groups = [['Официальные', []], ['Homebrew', []], ['Кастомный набор', []], ['Свои записи', []]];
+    list.forEach(function (x, i) {
+      var g = x.hb ? 1 : (x.pack ? 2 : (x.custom ? 3 : 0));
+      groups[g][1].push('<option value="' + i + '"' + (String(selected) === String(i) ? ' selected' : '') + '>' + esc(labelOf(x)) + '</option>');
+    });
+    return groups.filter(function (g) { return g[1].length; }).map(function (g) { return '<optgroup label="' + esc(g[0] + ' (' + g[1].length + ')') + '">' + g[1].join('') + '</optgroup>'; }).join('');
+  }
+  function fillRaceSelect() {
+    var sel = $('#hero-race'), prev = sel.value;
+    sel.innerHTML = optionGroups(state.races, function (r) { return r.name; }, prev);
+    if (prev !== '' && state.races[parseInt(prev, 10)]) sel.value = prev; else sel.value = '0';
+  }
+  function fillSubraces(selectedName) {
+    var sel = $('#hero-subrace'), r = raceAt(), subs = (r && r.subs) || [];
+    if (!subs.length) { sel.innerHTML = '<option value="">— у этой расы нет подрас —</option>'; sel.disabled = true; return; }
+    sel.disabled = false;
+    sel.innerHTML = '<option value="">Без подрасы (базовая раса)</option>' + subs.map(function (x, i) { return '<option value="' + i + '">' + esc(x.name) + '</option>'; }).join('');
+    if (selectedName) { var idx = subs.findIndex(function (x) { return x.name === selectedName; }); if (idx >= 0) sel.value = String(idx); }
+  }
+  function fillClassSelects() {
+    var sel = $('#hero-cls'), prev = sel.value;
+    sel.innerHTML = optionGroups(state.classes, function (c) { return c.name; }, prev);
+    if (prev !== '' && state.classes[parseInt(prev, 10)]) sel.value = prev; else sel.value = '0';
+    var m = $('#hero-multiclass'), prevM = m.value;
+    m.innerHTML = '<option value="">Без второго класса</option>' + optionGroups(state.classes, function (c) { return c.name; }, prevM);
+    if (prevM !== '' && state.classes[parseInt(prevM, 10)]) m.value = prevM; else m.value = '';
+  }
+
+  /* ---------- Информация о расе / подрасе / классе ---------- */
+  function infoTags(r) {
+    var tags = [];
+    if (r.speed) tags.push('<span class="cx-pill">Скорость ' + r.speed + ' ф</span>');
+    if (r.size) tags.push('<span class="cx-pill">Размер: ' + esc(r.size.toLowerCase()) + '</span>');
+    var bt = bonusText(r.bonus, r.flex);
+    if (bt) tags.push('<span class="cx-pill cx-pill-teal">' + esc(bt) + '</span>');
+    if (!bt) tags.push('<span class="cx-pill">Бонусы характеристик не указаны</span>');
+    return '<div class="cx-info-tags">' + tags.join('') + '</div>';
+  }
+  function sourcePill(r) {
+    if (r.pack) return '<span class="cx-pill cx-pill-custom">Кастом</span>';
+    if (r.hb) return '<span class="cx-pill cx-pill-hb">Homebrew</span>';
+    if (r.custom) return '<span class="cx-pill cx-pill-gold">Своя запись</span>';
+    return '<span class="cx-pill cx-pill-gold">Официальная</span>';
+  }
+  function renderRaceInfo() {
+    var host = $('#hero-race-info'); if (!host) return;
+    var r = raceAt(); if (!r) { host.innerHTML = ''; return; }
+    var html = '<div class="cx-info-head"><strong>' + esc(r.name) + '</strong>' + (r.en ? ' <span class="cx-hint">[' + esc(r.en) + ']</span>' : '') + ' ' + sourcePill(r) + (r.src ? ' <span class="cx-hint">' + esc(r.src) + '</span>' : '') + '</div>' + infoTags(r) +
+      (r.abilityText ? '<p class="cx-info-line"><strong>Увеличение характеристик.</strong> ' + esc(r.abilityText) + '</p>' : '') +
+      (r.text ? '<details class="cx-details"><summary>Описание расы из кодекса (' + r.text.length.toLocaleString('ru-RU') + ' симв.)</summary><div class="cx-info-text">' + esc(r.text) + '</div></details>' : '');
+    var s = subAt();
+    if (s) {
+      html += '<div class="cx-info-sub"><div class="cx-info-head"><strong>Подраса: ' + esc(s.name) + '</strong></div>' + infoTags(s) +
+        (s.abilityText ? '<p class="cx-info-line"><strong>Увеличение характеристик.</strong> ' + esc(s.abilityText) + '</p>' : '') +
+        (s.text ? '<details class="cx-details"><summary>Описание подрасы</summary><div class="cx-info-text">' + esc(s.text) + '</div></details>' : '') + '</div>';
+    } else if (r.subs && r.subs.length) {
+      html += '<p class="cx-hint" style="margin:6px 0 0">У расы есть подрасы: выберите подходящую в списке «Подраса» — её бонусы и описание появятся здесь.</p>';
+    }
+    host.innerHTML = html;
+    renderAbilityBonuses();
+  }
+  function findClassByName(name) { return state.classes.filter(function (c) { return c.name === name; })[0] || null; }
+  function renderClassInfo() {
+    var host = $('#hero-class-info'); if (!host) return;
+    var c = classAt(form.elements.cls); if (!c) { host.innerHTML = ''; return; }
+    var tags = [];
+    if (c.die) tags.push('<span class="cx-pill cx-pill-red">Кость хитов к' + c.die + '</span>');
+    if (c.key) tags.push('<span class="cx-pill cx-pill-teal">Основная характеристика: ' + esc(AB_LABEL[c.key] || c.key) + '</span>');
+    if (c.saves) tags.push('<span class="cx-pill">Спасброски: ' + esc(c.saves) + '</span>');
+    if (c.armor) tags.push('<span class="cx-pill">Бонус брони класса: +' + c.armor + '</span>');
+    host.innerHTML = '<div class="cx-info-head"><strong>' + esc(c.name) + '</strong>' + (c.en ? ' <span class="cx-hint">[' + esc(c.en) + ']</span>' : '') + ' ' + sourcePill(c) + (c.src ? ' <span class="cx-hint">' + esc(c.src) + '</span>' : '') + '</div><div class="cx-info-tags">' + tags.join('') + '</div>' +
+      (c.text ? '<details class="cx-details"><summary>Описание класса из кодекса</summary><div class="cx-info-text">' + esc(c.text) + '</div></details>' : '');
+  }
+
+  /* ---------- Навыки ---------- */
+  function renderSkills() {
+    var host = $('#hero-skills'); if (!host) return;
+    host.innerHTML = state.skills.map(function (sk) {
+      var name = sk[0], key = sk[1];
+      return '<label class="cx-skill-chk"><input type="checkbox" data-skill="' + esc(name) + '"' + (state.sel.skills[name] ? ' checked' : '') + '><span>' + esc(name) + ' <small>' + esc((AB_LABEL[key] || '').slice(0, 3).toUpperCase()) + '</small></span></label>';
+    }).join('');
+  }
+  function selectedSkillNames() { return state.skills.filter(function (sk) { return state.sel.skills[sk[0]]; }).map(function (sk) { return sk[0]; }); }
+  function skillKey(name) { var sk = state.skills.filter(function (s) { return s[0] === name; })[0]; return sk ? sk[1] : 'str'; }
+
+  /* ---------- Характеристики ---------- */
   function buildAbilityInputs(values) {
     var host = $('#hero-abilities');
     host.innerHTML = AB.map(function (a) {
       var v = values && values[a[0]] != null ? values[a[0]] : 10;
-      return '<label class="cx-ab-field"><span>' + a[2] + '</span><input type="number" min="3" max="30" value="' + v + '" data-ab="' + a[0] + '" aria-label="' + a[1] + '"><small data-mod="' + a[0] + '">' + sgn(mod(v)) + '</small></label>';
+      return '<label class="cx-ab-field"><span>' + a[2] + '</span><input type="number" min="3" max="30" value="' + v + '" data-ab="' + a[0] + '" aria-label="' + a[1] + ' (без бонусов расы)"><small data-mod="' + a[0] + '">' + sgn(mod(v)) + '</small><em class="cx-ab-bonus" data-bonus="' + a[0] + '"></em></label>';
     }).join('');
     $$('#hero-abilities input').forEach(function (inp) {
       inp.addEventListener('input', function () {
@@ -63,22 +147,143 @@
         renderPreview();
       });
     });
+    renderAbilityBonuses();
+  }
+  function renderAbilityBonuses() {
+    var bon = totalBonus();
+    AB.forEach(function (a) {
+      var el = $('[data-bonus="' + a[0] + '"]'); if (!el) return;
+      el.textContent = bon[a[0]] ? '+' + bon[a[0]] : '';
+      el.title = bon[a[0]] ? 'Бонус расы и подрасы к характеристике' : '';
+    });
   }
 
+  /* ---------- Заклинания: фильтры и список ---------- */
+  function spellMeta(sp) {
+    var lv = sp.level === 0 ? 'Заговор' : (sp.level != null ? sp.level + ' ур.' : '');
+    var bits = [lv, sp.school].filter(Boolean);
+    if (sp.classes && sp.classes.length) bits.push(sp.classes.map(cap).join(', '));
+    return bits.join(' · ');
+  }
+  function fillSpellFilters() {
+    var clsSel = $('#sp-class'), cur = clsSel.value, set = {};
+    state.spells.forEach(function (s) { (s.classes || []).forEach(function (c) { if (c) set[c] = 1; }); });
+    var names = Object.keys(set).sort();
+    clsSel.innerHTML = '<option value="">Все классы</option>' + names.map(function (c) { return '<option value="' + esc(c) + '">' + esc(cap(c)) + '</option>'; }).join('');
+    if (cur && set[cur]) clsSel.value = cur;
+    var lvlSel = $('#sp-level');
+    if (!lvlSel.options.length) {
+      lvlSel.innerHTML = '<option value="">Все уровни</option><option value="0">Заговоры (0)</option>' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return '<option value="' + n + '">' + n + ' уровень</option>'; }).join('');
+    }
+    lvlSel.value = state.sp.lvl; clsSel.value = state.sp.cls;
+  }
+  function filteredSpells() {
+    var q = state.sp.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return state.spells.filter(function (s) {
+      if (state.sp.lvl !== '' && String(s.level) !== state.sp.lvl) return false;
+      if (state.sp.cls && (s.classes || []).indexOf(state.sp.cls) < 0) return false;
+      for (var i = 0; i < q.length; i++) { if ((s._q || '').indexOf(q[i]) < 0) return false; }
+      return true;
+    });
+  }
+  function renderSpellResults() {
+    var host = $('#sp-results'); if (!host) return;
+    var list = filteredSpells(), shown = list.slice(0, 80), countEl = $('#sp-count');
+    if (countEl) countEl.textContent = list.length > shown.length ? 'Показано ' + shown.length + ' из ' + list.length + ' — уточните запрос или фильтры' : 'Найдено: ' + list.length;
+    if (!list.length) { host.innerHTML = '<p class="cx-hint" style="margin:0;padding:8px">Ничего не найдено — измените запрос или фильтры.</p>'; return; }
+    host.innerHTML = shown.map(function (sp) {
+      var on = state.sel.spells.indexOf(sp.name) >= 0;
+      return '<button type="button" class="cx-pick-row' + (on ? ' is-picked' : '') + '" data-sp="' + esc(sp.name) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="cx-pick-main"><strong>' + esc(sp.name) + (sp.en ? ' <span class="cx-pick-en">' + esc(sp.en) + '</span>' : '') + '</strong>' +
+        '<small>' + esc(spellMeta(sp)) + (sp.hb ? ' · Homebrew' : (sp.pack ? ' · Кастом' : (sp.custom ? ' · Своя запись' : ''))) + '</small>' +
+        (sp.desc ? '<em>' + esc(sp.desc) + '</em>' : '') + '</span>' +
+        '<span class="cx-pick-act">' + (on ? '✓ Выбрано' : '+ Добавить') + '</span></button>';
+    }).join('');
+  }
+  function renderSpellSelected() {
+    var host = $('#sp-selected'); if (!host) return;
+    if (!state.sel.spells.length) { host.innerHTML = '<p class="cx-hint" style="margin:6px 0 0">Заклинания не выбраны — найдите нужные в списке и нажмите «Добавить».</p>'; return; }
+    host.innerHTML = '<div class="cx-picked-head"><span class="cx-hint">Выбрано заклинаний: <strong>' + state.sel.spells.length + '</strong></span><button type="button" class="cx-mini-btn" data-sp-clear="1">Очистить список</button></div>' +
+      '<div class="cx-chips">' + state.sel.spells.map(function (n) { return '<button type="button" class="cx-chip cx-picked-chip" data-sp-remove="' + esc(n) + '" title="Убрать из списка">' + esc(n) + ' ×</button>'; }).join('') + '</div>';
+  }
+  function toggleSpell(name) {
+    var i = state.sel.spells.indexOf(name);
+    if (i >= 0) state.sel.spells.splice(i, 1); else state.sel.spells.push(name);
+    renderSpellResults(); renderSpellSelected(); renderPreview();
+  }
+
+  /* ---------- Снаряжение: фильтры и список ---------- */
+  function itemMeta(it) { return [it.type, it.rarity].filter(Boolean).join(' · '); }
+  function fillItemFilters() {
+    var typeSel = $('#it-type'), cur = typeSel.value, types = {}, rarSel = $('#it-rarity'), curR = rarSel.value, rars = {};
+    state.items.forEach(function (it) { if (it.type) types[it.type] = 1; if (it.rarity) rars[it.rarity] = 1; });
+    var tl = Object.keys(types).sort(), rl = Object.keys(rars).sort();
+    if (!typeSel.options.length) {
+      typeSel.innerHTML = '<option value="">Все типы</option>' + tl.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
+      rarSel.innerHTML = '<option value="">Любая редкость</option>' + rl.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
+    }
+    typeSel.value = cur && types[cur] ? cur : '';
+    rarSel.value = curR && rars[curR] ? curR : '';
+    state.it.type = typeSel.value; state.it.rar = rarSel.value;
+  }
+  function filteredItems() {
+    var q = state.it.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return state.items.filter(function (it) {
+      if (state.it.type && it.type !== state.it.type) return false;
+      if (state.it.rar && it.rarity !== state.it.rar) return false;
+      for (var i = 0; i < q.length; i++) { if ((it._q || '').indexOf(q[i]) < 0) return false; }
+      return true;
+    });
+  }
+  function renderItemResults() {
+    var host = $('#it-results'); if (!host) return;
+    var list = filteredItems(), shown = list.slice(0, 80), countEl = $('#it-count');
+    if (countEl) countEl.textContent = list.length > shown.length ? 'Показано ' + shown.length + ' из ' + list.length + ' — уточните запрос или фильтры' : 'Найдено: ' + list.length;
+    if (!list.length) { host.innerHTML = '<p class="cx-hint" style="margin:0;padding:8px">Ничего не найдено — измените запрос или фильтры.</p>'; return; }
+    host.innerHTML = shown.map(function (it) {
+      var on = state.sel.items.indexOf(it.name) >= 0;
+      return '<button type="button" class="cx-pick-row' + (on ? ' is-picked' : '') + '" data-item="' + esc(it.name) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="cx-pick-main"><strong>' + esc(it.name) + (it.en ? ' <span class="cx-pick-en">' + esc(it.en) + '</span>' : '') + '</strong>' +
+        '<small>' + esc(itemMeta(it)) + (it.hb ? ' · Homebrew' : (it.pack ? ' · Кастом' : (it.custom ? ' · Своя запись' : ''))) + '</small>' +
+        (it.desc ? '<em>' + esc(it.desc) + '</em>' : '') + '</span>' +
+        '<span class="cx-pick-act">' + (on ? '✓ Выбрано' : '+ Добавить') + '</span></button>';
+    }).join('');
+  }
+  function renderItemSelected() {
+    var host = $('#it-selected'); if (!host) return;
+    if (!state.sel.items.length) { host.innerHTML = '<p class="cx-hint" style="margin:6px 0 0">Снаряжение не выбрано — найдите предметы в списке и нажмите «Добавить».</p>'; return; }
+    host.innerHTML = '<div class="cx-picked-head"><span class="cx-hint">Выбрано предметов: <strong>' + state.sel.items.length + '</strong></span><button type="button" class="cx-mini-btn" data-item-clear="1">Очистить список</button></div>' +
+      '<div class="cx-chips">' + state.sel.items.map(function (n) { return '<button type="button" class="cx-chip cx-picked-chip" data-item-remove="' + esc(n) + '" title="Убрать из списка">' + esc(n) + ' ×</button>'; }).join('') + '</div>';
+  }
+  function toggleItem(name) {
+    var i = state.sel.items.indexOf(name);
+    if (i >= 0) state.sel.items.splice(i, 1); else state.sel.items.push(name);
+    renderItemResults(); renderItemSelected(); renderPreview();
+  }
+
+  /* ---------- Чтение формы ---------- */
   function readForm() {
     var level = Math.max(1, Math.min(20, parseInt(form.elements.level.value, 10) || 1));
-    var rIdx = parseInt(form.elements.race.value, 10); if (!isFinite(rIdx) || !state.races[rIdx]) rIdx = 0;
-    var cIdx = parseInt(form.elements.cls.value, 10); if (!isFinite(cIdx) || !state.classes[cIdx]) cIdx = 0;
-    var mVal = form.elements.multiclass.value;
-    var mIdx = mVal === '' ? -1 : parseInt(mVal, 10);
+    var race = raceAt() || { name: '' }, sub = subAt();
+    var cls = classAt(form.elements.cls) || { name: '', die: 8, key: 'str', armor: 0 };
+    var mVal = form.elements.multiclass.value, mIdx = mVal === '' ? -1 : parseInt(mVal, 10);
     if (mIdx >= 0 && !state.classes[mIdx]) mIdx = -1;
+    var cIdx = state.classes.indexOf(cls);
     if (mIdx === cIdx) mIdx = -1;
-    var abilities = {};
-    AB.forEach(function (a) { var inp = $('[data-ab="' + a[0] + '"]'); var v = inp ? parseInt(inp.value, 10) : 10; abilities[a[0]] = isFinite(v) ? Math.max(3, Math.min(30, v)) : 10; });
+    var base = {}, bon = totalBonus(), abilities = {};
+    AB.forEach(function (a) {
+      var inp = $('[data-ab="' + a[0] + '"]'); var v = inp ? parseInt(inp.value, 10) : 10;
+      base[a[0]] = isFinite(v) ? Math.max(3, Math.min(30, v)) : 10;
+      abilities[a[0]] = Math.max(1, Math.min(30, base[a[0]] + (bon[a[0]] || 0)));
+    });
+    var skills = selectedSkillNames().concat(splitList(form.elements.skillsExtra.value)).join(', ');
+    var spells = state.sel.spells.concat(splitList(form.elements.spellsExtra.value)).join(', ');
+    var items = state.sel.items.concat(splitList(form.elements.itemsExtra.value)).join(', ');
     return {
-      name: (form.elements.name.value || '').trim(), race: state.races[rIdx], cls: state.classes[cIdx], multiclass: mIdx >= 0 ? state.classes[mIdx] : null,
-      level: level, background: (form.elements.background.value || '').trim(), abilities: abilities,
-      skills: (form.elements.skills.value || '').trim(), spells: (form.elements.spells.value || '').trim(), items: (form.elements.items.value || '').trim(), notes: (form.elements.notes.value || '').trim()
+      name: (form.elements.name.value || '').trim(), race: race, sub: sub, cls: cls, multiclass: mIdx >= 0 ? state.classes[mIdx] : null,
+      level: level, background: (form.elements.background.value || '').trim(), base: base, abilities: abilities, bonus: bon,
+      flex: !!((race && race.flex) || (sub && sub.flex)),
+      skills: skills, spells: spells, items: items, notes: (form.elements.notes.value || '').trim()
     };
   }
   function statsOf(d) {
@@ -90,49 +295,102 @@
     var pp = 10 + mod(d.abilities.wis);
     return { prof: prof, hp: hp, ac: ac, init: init, attack: attack, pp: pp, speed: d.race.speed || 30 };
   }
+  function levelLabel(n) { n = +n; return n === 0 ? 'Заговоры' : (isFinite(n) ? n + ' уровень' : 'Прочие'); }
   function renderPreview() {
     var d = readForm(), s = statsOf(d);
     var host = $('#hero-sheet');
+    var raceLine = esc(d.race.name) + (d.sub ? ' (' + esc(d.sub.name) + ')' : '');
+    var bonParts = AB.filter(function (a) { return d.bonus[a[0]]; }).map(function (a) { return a[2] + ' ' + d.base[a[0]] + '+' + d.bonus[a[0]] + '=' + d.abilities[a[0]]; });
+    var skillsHtml = '';
+    var skillNames = selectedSkillNames();
+    if (skillNames.length) {
+      skillsHtml = '<div class="cx-sheet-block"><h3>Навыки (владения)</h3><div class="cx-sheet-tags">' + skillNames.map(function (n) {
+        var val = mod(d.abilities[skillKey(n)] || 10) + s.prof;
+        return '<span class="cx-pill" title="Модификатор характеристики + бонус мастерства">' + esc(n) + ' ' + sgn(val) + '</span>';
+      }).join('') + '</div></div>';
+    }
+    var spellsHtml = '';
+    if (d.spells) {
+      var groups = {}, order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1];
+      state.sel.spells.forEach(function (n) { var sp = state.spellMap[n]; var lv = sp && sp.level != null ? +sp.level : -1; (groups[lv] = groups[lv] || []).push(sp ? sp.name + (sp.school ? ' (' + sp.school + ')' : '') : n); });
+      var extraSp = splitList(form.elements.spellsExtra.value);
+      var lines = order.filter(function (lv) { return groups[lv]; }).map(function (lv) { return '<p><strong>' + esc(levelLabel(lv)) + ':</strong> ' + esc(groups[lv].join(', ')) + '</p>'; });
+      if (extraSp.length) lines.push('<p>' + esc(extraSp.join(', ')) + '</p>');
+      spellsHtml = '<div class="cx-sheet-block"><h3>Заклинания и особенности</h3>' + lines.join('') + '</div>';
+    }
+    var itemsHtml = '';
+    if (d.items) {
+      var list = state.sel.items.map(function (n) {
+        var it = state.itemMap[n], meta = it ? itemMeta(it) : '';
+        return '<span class="cx-pill" title="' + esc(meta) + '">' + esc(n) + '</span>';
+      });
+      var extraIt = splitList(form.elements.itemsExtra.value);
+      itemsHtml = '<div class="cx-sheet-block"><h3>Снаряжение</h3>' + (list.length ? '<div class="cx-sheet-tags">' + list.join('') + '</div>' : '') + (extraIt.length ? '<p>' + esc(extraIt.join(', ')) + '</p>' : '') + '</div>';
+    }
     host.innerHTML =
-      '<div class="cx-sheet-head"><h2>' + esc(d.name || 'Имя героя') + '</h2><p>' + esc(d.race.name) + ' · ' + esc(d.cls.name) + (d.multiclass ? ' / ' + esc(d.multiclass.name) : '') + ' · ' + d.level + ' уровень' + (d.background ? ' · ' + esc(d.background) : '') + '</p></div>' +
-      '<div class="cx-sheet-vitals">' +
+      '<div class="cx-sheet-head"><h2>' + esc(d.name || 'Имя героя') + '</h2><p>' + raceLine + ' · ' + esc(d.cls.name) + (d.multiclass ? ' / ' + esc(d.multiclass.name) : '') + ' · ' + d.level + ' уровень' + (d.background ? ' · ' + esc(d.background) : '') + '</p></div>' +
+      '<div class="cx-sheet-vitals" style="grid-template-columns:repeat(6,1fr)">' +
         '<div class="cx-sheet-vital"><span>HP</span><strong>' + s.hp + '</strong></div>' +
         '<div class="cx-sheet-vital"><span>AC</span><strong>' + s.ac + '</strong></div>' +
         '<div class="cx-sheet-vital"><span>Иниц.</span><strong>' + sgn(s.init) + '</strong></div>' +
         '<div class="cx-sheet-vital"><span>Атака</span><strong>' + sgn(s.attack) + '</strong></div>' +
         '<div class="cx-sheet-vital"><span>Мастерство</span><strong>' + sgn(s.prof) + '</strong></div>' +
+        '<div class="cx-sheet-vital"><span>Скорость</span><strong>' + s.speed + '</strong></div>' +
       '</div>' +
-      '<div class="cx-tile-grid" style="grid-template-columns:repeat(6,1fr);gap:6px" aria-label="Характеристики">' +
-        AB.map(function (a) { var v = d.abilities[a[0]]; var m = mod(v); return '<div class="cx-sheet-vital" style="padding:7px 2px"><span>' + a[2] + '</span><strong style="font-size:1.15rem">' + v + '</strong><div style="font-size:.76rem;font-weight:700;color:var(--crimson)">' + sgn(m) + '</div></div>'; }).join('') +
+      '<div class="cx-tile-grid" style="grid-template-columns:repeat(6,1fr);gap:6px" aria-label="Характеристики (итог с бонусами расы)">' +
+        AB.map(function (a) { var v = d.abilities[a[0]]; var m = mod(v); var b = d.bonus[a[0]] || 0; return '<div class="cx-sheet-vital" style="padding:7px 2px"><span>' + a[2] + '</span><strong style="font-size:1.15rem">' + v + '</strong><div style="font-size:.76rem;font-weight:700;color:var(--crimson)">' + sgn(m) + '</div>' + (b ? '<div style="font-size:.62rem;font-weight:700;color:var(--teal)">' + d.base[a[0]] + '+' + b + '</div>' : '') + '</div>'; }).join('') +
       '</div>' +
-      '<div class="cx-sheet-block"><h3>Чувства и скорость</h3><p>Скорость ' + s.speed + ' футов · Пассивное Восприятие ' + s.pp + '</p></div>' +
-      (d.skills ? '<div class="cx-sheet-block"><h3>Навыки</h3><p>' + esc(d.skills) + '</p></div>' : '') +
-      (d.spells ? '<div class="cx-sheet-block"><h3>Заклинания и особенности</h3><p>' + esc(d.spells) + '</p></div>' : '') +
-      (d.items ? '<div class="cx-sheet-block"><h3>Снаряжение</h3><p>' + esc(d.items) + '</p></div>' : '') +
+      (bonParts.length ? '<p class="cx-hint" style="margin:8px 0 0">Бонусы расы и подрасы: ' + esc(bonParts.join(' · ')) + '</p>' : '') +
+      (d.flex ? '<p class="cx-hint" style="margin:4px 0 0">Гибкий бонус расы: распределите +2/+1 (или +1/+1/+1) вручную — итог в клетках выше считается без него.</p>' : '') +
+      '<div class="cx-sheet-block"><h3>Чувства и скорость</h3><p>Скорость ' + s.speed + ' футов · Пассивное Восприятие ' + s.pp + ' · Бонус мастерства ' + sgn(s.prof) + '</p></div>' +
+      skillsHtml +
+      (d.skills && !skillNames.length ? '<div class="cx-sheet-block"><h3>Навыки</h3><p>' + esc(d.skills) + '</p></div>' : '') +
+      spellsHtml +
+      itemsHtml +
       (d.notes ? '<div class="cx-sheet-block"><h3>Заметки</h3><p>' + esc(d.notes) + '</p></div>' : '') +
-      '<p class="cx-hint" style="margin:12px 0 0">Расчёт по правилам 5e: HP = (кость хитов + Телосложение) × уровень, AC = 10 + Ловкость + бонус брони класса. Мультикласс добавляет 2 HP за уровень и +1 к атаке.</p>';
+      '<p class="cx-hint" style="margin:12px 0 0">Расчёт по правилам 5e: итог характеристик = введённое значение + бонусы расы и подрасы; HP = (кость хитов + Телосложение) × уровень; AC = 10 + Ловкость + бонус брони класса; мультикласс добавляет 2 HP за уровень и +1 к атаке.</p>';
   }
 
   function heroToPayload(d) {
     var s = statsOf(d);
     return {
-      name: d.name, level: d.level, race: d.race.name, cls: d.cls.name, multiclass: d.multiclass ? d.multiclass.name : '',
+      name: d.name, level: d.level, race: d.race.name, subrace: d.sub ? d.sub.name : '', cls: d.cls.name, multiclass: d.multiclass ? d.multiclass.name : '',
       background: d.background, abilities: d.abilities, hp: s.hp, maxHp: s.hp, ac: s.ac, speed: s.speed,
       skills: d.skills, features: '', items: d.items, spells: d.spells, notes: d.notes
     };
   }
 
   async function loadContent() {
-    try {
-      var data = await API.get('/api/content');
-      var list = data.items || [];
-      state.races = BASE_RACES.concat(list.filter(function (c) { return c.type === 'race'; }).map(function (c) { return { name: c.title, str: +c.data.str || 0, dex: +c.data.dex || 0, con: +c.data.con || 0, int: +c.data.int || 0, wis: +c.data.wis || 0, cha: +c.data.cha || 0, speed: +c.data.speed || 30, custom: true, cid: c.id, desc: c.description }; }));
-      state.classes = BASE_CLASSES.concat(list.filter(function (c) { return c.type === 'class'; }).map(function (c) { return { name: c.title, die: Math.max(4, Math.min(20, +c.data.hp || 8)), key: c.data.effect && /cha|харизм/i.test(c.data.effect) ? 'cha' : c.data.effect && /int|интеллект/i.test(c.data.effect) ? 'int' : c.data.effect && /wis|мудр/i.test(c.data.effect) ? 'wis' : c.data.effect && /dex|ловк/i.test(c.data.effect) ? 'dex' : 'str', armor: 1, custom: true, cid: c.id, desc: c.description }; }));
-    } catch (e) {}
-    fillSelects();
-    renderPreview();
+    var list = [];
+    try { var data = await API.get('/api/content'); list = data.items || []; } catch (e) {}
+    list.forEach(function (c) {
+      var d = c.data || {};
+      if (c.type === 'race') {
+        state.races.push({
+          name: c.title, en: '', src: 'Своя запись', custom: true, flex: false, abilityText: '',
+          bonus: { str: +d.str || 0, dex: +d.dex || 0, con: +d.con || 0, int: +d.int || 0, wis: +d.wis || 0, cha: +d.cha || 0 },
+          speed: +d.speed || 30, size: '', text: c.description || '', subs: []
+        });
+      } else if (c.type === 'class') {
+        state.classes.push({
+          name: c.title, en: '', src: 'Своя запись', custom: true, die: Math.max(4, Math.min(20, +d.hp || 8)),
+          key: d.effect && /cha|харизм/i.test(d.effect) ? 'cha' : d.effect && /int|интеллект/i.test(d.effect) ? 'int' : d.effect && /wis|мудр/i.test(d.effect) ? 'wis' : d.effect && /dex|ловк/i.test(d.effect) ? 'dex' : 'str',
+          armor: 1, saves: '', hit: '', text: c.description || ''
+        });
+      } else if (c.type === 'spell') {
+        state.spells.push({ name: c.title, en: '', level: Math.max(0, Math.min(9, +d.level || 0)), school: d.school || '', classes: [], src: 'Своя запись', custom: true, desc: c.description || '' });
+      } else if (c.type === 'item') {
+        state.items.push({ name: c.title, en: '', type: d.category || '', rarity: d.rarity || '', src: 'Своя запись', custom: true, desc: c.description || '' });
+      }
+    });
+    state.spellMap = {}; state.itemMap = {};
+    state.spells.forEach(function (s) { if (!state.spellMap[s.name]) state.spellMap[s.name] = s; s._q = [s.name, s.en, s.school, (s.classes || []).join(' ')].join(' ').toLowerCase(); });
+    state.items.forEach(function (it) { if (!state.itemMap[it.name]) state.itemMap[it.name] = it; it._q = [it.name, it.en, it.type, it.rarity].join(' ').toLowerCase(); });
+    fillRaceSelect(); fillSubraces(); fillClassSelects(); fillSpellFilters(); fillItemFilters();
+    renderRaceInfo(); renderClassInfo(); renderSpellResults(); renderSpellSelected(); renderItemResults(); renderItemSelected(); renderPreview();
   }
 
+  /* ---------- Сохранённые герои ---------- */
   async function loadHeroes() {
     if (state.user && !state.user.guest) {
       try { var data = await API.get('/api/characters'); state.heroes = data.characters || []; } catch (e) { state.heroes = []; if (e.status === 401) { state.user = null; } }
@@ -141,7 +399,6 @@
     }
     renderHeroes();
   }
-
   function renderHeroes() {
     var host = $('#hero-list'), count = $('#hero-count');
     var isLogged = !!(state.user && !state.user.guest);
@@ -155,11 +412,15 @@
       return;
     }
     host.innerHTML = state.heroes.map(function (h) {
-      var sub = h.race + ' · ' + h.cls + (h.multiclass ? ' / ' + h.multiclass : '') + ' · ' + h.level + ' ур.';
+      var raceTxt = h.race + (h.subrace ? ' (' + h.subrace + ')' : '');
+      var sub = raceTxt + ' · ' + h.cls + (h.multiclass ? ' / ' + h.multiclass : '') + ' · ' + h.level + ' ур.';
       return '<article class="cx-paper cx-hero-card' + (state.editingId === h.id ? ' is-selected' : '') + '" data-id="' + esc(h.id) + '">' +
         '<div class="cx-hero-card-top"><span class="cx-avatar lg">' + esc((h.name || '?').slice(0, 1).toUpperCase()) + '</span><div><h3>' + esc(h.name) + '</h3><p>' + esc(sub) + '</p></div></div>' +
         '<div class="cx-hero-stats"><span class="cx-pill cx-pill-red">HP ' + h.hp + '/' + h.maxHp + '</span><span class="cx-pill cx-pill-gold">AC ' + h.ac + '</span><span class="cx-pill">Атака ' + sgn(heroAttack(h)) + '</span><span class="cx-pill">Скорость ' + (h.speed || 30) + ' ф</span></div>' +
         (h.background ? '<p class="cx-hint" style="margin:0">' + esc(h.background) + '</p>' : '') +
+        (h.skills ? '<p class="cx-hint" style="margin:0"><strong>Навыки:</strong> ' + esc(h.skills.length > 110 ? h.skills.slice(0, 108) + '…' : h.skills) + '</p>' : '') +
+        (h.spells ? '<p class="cx-hint" style="margin:0"><strong>Заклинания:</strong> ' + esc(h.spells.length > 110 ? h.spells.slice(0, 108) + '…' : h.spells) + '</p>' : '') +
+        (h.items ? '<p class="cx-hint" style="margin:0"><strong>Снаряжение:</strong> ' + esc(h.items.length > 110 ? h.items.slice(0, 108) + '…' : h.items) + '</p>' : '') +
         '<div class="cx-hero-card-actions"><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" data-edit="' + esc(h.id) + '">Редактировать</button><button type="button" class="cx-btn cx-btn-danger cx-btn-sm" data-del="' + esc(h.id) + '">Удалить</button></div>' +
       '</article>';
     }).join('');
@@ -167,30 +428,60 @@
     $$('[data-del]', host).forEach(function (b) { b.addEventListener('click', function () { deleteHero(b.getAttribute('data-del')); }); });
   }
   function heroAttack(h) {
-    var cls = state.classes.filter(function (c) { return c.name === h.cls; })[0] || BASE_CLASSES[0];
+    var cls = findClassByName(h.cls) || state.classes[0] || { key: 'str' };
     var prof = 2 + Math.floor(((h.level || 1) - 1) / 4);
     return prof + mod((h.abilities && h.abilities[cls.key]) || 10) + (h.multiclass ? 1 : 0);
   }
 
+  function parsePicked(text, knownNames) {
+    var picked = [], extra = [];
+    splitList(text).forEach(function (n) { if (knownNames.indexOf(n) >= 0) { if (picked.indexOf(n) < 0) picked.push(n); } else extra.push(n); });
+    return { picked: picked, extra: extra.join(', ') };
+  }
   function startEdit(id) {
     var h = state.heroes.filter(function (x) { return x.id === id; })[0]; if (!h) return;
     state.editingId = id;
     form.elements.name.value = h.name || '';
     form.elements.level.value = h.level || 1;
     form.elements.background.value = h.background || '';
-    form.elements.skills.value = h.skills || '';
-    form.elements.spells.value = h.spells || (h.features || '');
-    form.elements.items.value = h.items || '';
     form.elements.notes.value = h.notes || '';
-    var rIdx = state.races.findIndex(function (r) { return r.name === h.race; });
+    var raceName = h.race || '', subName = h.subrace || '';
+    var rIdx = state.races.findIndex(function (r) { return r.name === raceName; });
+    if (rIdx < 0 && LEGACY_RACES[raceName]) { rIdx = state.races.findIndex(function (r) { return r.name === LEGACY_RACES[raceName].race; }); if (rIdx >= 0 && !subName) subName = LEGACY_RACES[raceName].sub || ''; }
+    if (rIdx < 0) { state.races.push({ name: raceName || 'Без расы', en: '', src: '', bonus: {}, flex: false, abilityText: '', speed: 30, size: '', text: '', subs: [] }); rIdx = state.races.length - 1; fillRaceSelect(); }
+    var race = state.races[rIdx];
+    var subIdx = -1;
+    if (subName && race.subs) subIdx = race.subs.findIndex(function (s) { return s.name === subName; });
+    if (subName && subIdx < 0) {
+      if (!race.subs) race.subs = [];
+      race.subs.push({ name: subName, bonus: {}, flex: false, abilityText: '', text: '' }); subIdx = race.subs.length - 1;
+    }
+    $('#hero-race').value = String(rIdx);
+    fillSubraces(subName);
+    if (subIdx >= 0) $('#hero-subrace').value = String(subIdx);
     var cIdx = state.classes.findIndex(function (c) { return c.name === h.cls; });
+    if (cIdx < 0) { state.classes.push({ name: h.cls || 'Без класса', en: '', src: '', die: 8, key: 'str', armor: 1, saves: '', hit: '', text: '' }); cIdx = state.classes.length - 1; fillClassSelects(); }
     var mIdx = h.multiclass ? state.classes.findIndex(function (c) { return c.name === h.multiclass; }) : -1;
-    if (rIdx < 0) { state.races.push({ name: h.race, str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0, speed: 30 }); rIdx = state.races.length - 1; }
-    if (cIdx < 0) { state.classes.push({ name: h.cls, die: 8, key: 'str', armor: 1 }); cIdx = state.classes.length - 1; }
-    fillSelect($('#hero-race'), state.races, null, rIdx);
-    fillSelect($('#hero-cls'), state.classes, null, cIdx);
-    fillSelect($('#hero-multiclass'), state.classes, 'Без второго класса', mIdx >= 0 ? mIdx : '');
-    buildAbilityInputs(h.abilities || {});
+    if (h.multiclass && mIdx < 0) { state.classes.push({ name: h.multiclass, en: '', src: '', die: 8, key: 'str', armor: 1, saves: '', hit: '', text: '' }); mIdx = state.classes.length - 1; fillClassSelects(); }
+    $('#hero-cls').value = String(cIdx);
+    $('#hero-multiclass').value = mIdx >= 0 ? String(mIdx) : '';
+    // навыки
+    state.sel.skills = {};
+    var skillNames = state.skills.map(function (s) { return s[0]; });
+    var sk = parsePicked(h.skills || '', skillNames);
+    sk.picked.forEach(function (n) { state.sel.skills[n] = true; });
+    form.elements.skillsExtra.value = sk.extra;
+    renderSkills();
+    // заклинания и снаряжение
+    var sp = parsePicked(h.spells || h.features || '', Object.keys(state.spellMap));
+    state.sel.spells = sp.picked; form.elements.spellsExtra.value = sp.extra;
+    var it = parsePicked(h.items || '', Object.keys(state.itemMap));
+    state.sel.items = it.picked; form.elements.itemsExtra.value = it.extra;
+    // характеристики: в сохранённых — итоговые значения, вычитаем бонусы расы/подрасы
+    var bon = totalBonus(), base = {};
+    AB.forEach(function (a) { var v = h.abilities && h.abilities[a[0]] != null ? +h.abilities[a[0]] : 10; base[a[0]] = Math.max(3, Math.min(30, v - (bon[a[0]] || 0))); });
+    buildAbilityInputs(base);
+    renderRaceInfo(); renderClassInfo(); renderSpellResults(); renderSpellSelected(); renderItemResults(); renderItemSelected();
     $('#hero-save').textContent = 'Сохранить изменения';
     $('#hero-msg').textContent = ''; $('#hero-msg').className = 'cx-form-msg';
     renderPreview(); renderHeroes();
@@ -208,14 +499,23 @@
     } catch (e) { toast(e.message || 'Не удалось удалить героя'); }
   }
 
+  function defaultRaceIndex() { var i = state.races.findIndex(function (r) { return r.name === 'Человек' && !r.hb && !r.pack && !r.custom; }); return i >= 0 ? i : 0; }
+  function defaultClassIndex() { var i = state.classes.findIndex(function (c) { return (c.name === 'Воин' && !c.hb && !c.pack && !c.custom) || c.name === 'Воин'; }); return i >= 0 ? i : 0; }
   function resetForm() {
     state.editingId = null;
     form.reset();
     form.elements.level.value = '1';
-    fillSelect($('#hero-race'), state.races, null, 0);
-    fillSelect($('#hero-cls'), state.classes, null, 0);
-    fillSelect($('#hero-multiclass'), state.classes, 'Без второго класса', '');
+    state.sel = { skills: {}, spells: [], items: [] };
+    state.sp = { q: '', cls: '', lvl: '' }; state.it = { q: '', type: '', rar: '' };
+    $('#sp-search').value = ''; $('#it-search').value = '';
+    $('#hero-race').value = String(defaultRaceIndex());
+    fillSubraces();
+    $('#hero-cls').value = String(defaultClassIndex());
+    $('#hero-multiclass').value = '';
+    fillSpellFilters(); fillItemFilters();
+    renderSkills(); renderSpellResults(); renderSpellSelected(); renderItemResults(); renderItemSelected();
     buildAbilityInputs({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 });
+    renderRaceInfo(); renderClassInfo();
     $('#hero-save').textContent = 'Сохранить героя';
     $('#hero-msg').textContent = ''; $('#hero-msg').className = 'cx-form-msg';
     renderPreview(); renderHeroes();
@@ -236,25 +536,62 @@
   var initDone = false;
   async function init() {
     renderGuestNote();
-    // Значения по умолчанию
+    fillRaceSelect(); fillClassSelects();
+    $('#hero-race').value = String(defaultRaceIndex());
+    fillSubraces(); $('#hero-cls').value = String(defaultClassIndex());
+    renderSkills();
     buildAbilityInputs({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 });
-    fillSelects();
-    renderPreview();
-    renderHeroes();
-    form.addEventListener('input', function (e) { if (e.target.name !== 'name' && e.target.name !== 'background' && e.target.name !== 'skills' && e.target.name !== 'spells' && e.target.name !== 'items' && e.target.name !== 'notes') renderPreview(); else renderPreview(); });
-    form.addEventListener('change', renderPreview);
+    renderRaceInfo(); renderClassInfo();
+    renderPreview(); renderHeroes();
+
+    form.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t && t.name === 'name') { renderPreview(); return; }
+      if (t && t.name === 'skillsExtra') { renderPreview(); return; }
+      if (t && (t.name === 'spellsExtra' || t.name === 'itemsExtra')) { renderPreview(); return; }
+      if (t && t.getAttribute('data-skill')) { state.sel.skills[t.getAttribute('data-skill')] = t.checked; renderPreview(); return; }
+      renderPreview();
+    });
+    form.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t === form.elements.race) { fillSubraces(); renderRaceInfo(); renderPreview(); return; }
+      if (t === form.elements.subrace) { renderRaceInfo(); renderPreview(); return; }
+      if (t === form.elements.cls) { renderClassInfo(); renderPreview(); return; }
+      if (t === form.elements.multiclass) { renderPreview(); return; }
+      renderPreview();
+    });
+
+    // Фильтры заклинаний
+    var spTimer;
+    $('#sp-search').addEventListener('input', function () { clearTimeout(spTimer); spTimer = setTimeout(function () { state.sp.q = $('#sp-search').value; renderSpellResults(); }, 120); });
+    $('#sp-class').addEventListener('change', function () { state.sp.cls = $('#sp-class').value; renderSpellResults(); });
+    $('#sp-level').addEventListener('change', function () { state.sp.lvl = $('#sp-level').value; renderSpellResults(); });
+    $('#sp-results').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-sp]') : null; if (b) toggleSpell(b.getAttribute('data-sp')); });
+    $('#sp-selected').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-sp-remove],[data-sp-clear]') : null; if (!b) return;
+      if (b.hasAttribute('data-sp-clear')) { state.sel.spells = []; renderSpellResults(); renderSpellSelected(); renderPreview(); return; }
+      var i = state.sel.spells.indexOf(b.getAttribute('data-sp-remove')); if (i >= 0) state.sel.spells.splice(i, 1);
+      renderSpellResults(); renderSpellSelected(); renderPreview();
+    });
+    // Фильтры снаряжения
+    var itTimer;
+    $('#it-search').addEventListener('input', function () { clearTimeout(itTimer); itTimer = setTimeout(function () { state.it.q = $('#it-search').value; renderItemResults(); }, 120); });
+    $('#it-type').addEventListener('change', function () { state.it.type = $('#it-type').value; renderItemResults(); });
+    $('#it-rarity').addEventListener('change', function () { state.it.rar = $('#it-rarity').value; renderItemResults(); });
+    $('#it-results').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-item]') : null; if (b) toggleItem(b.getAttribute('data-item')); });
+    $('#it-selected').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-item-remove],[data-item-clear]') : null; if (!b) return;
+      if (b.hasAttribute('data-item-clear')) { state.sel.items = []; renderItemResults(); renderItemSelected(); renderPreview(); return; }
+      var i = state.sel.items.indexOf(b.getAttribute('data-item-remove')); if (i >= 0) state.sel.items.splice(i, 1);
+      renderItemResults(); renderItemSelected(); renderPreview();
+    });
+
     $('#hero-roll').addEventListener('click', function () {
-      var r = readForm().race;
       var vals = {};
-      AB.forEach(function (a) { var d = [0, 0, 0, 0].map(function () { return 1 + Math.floor(Math.random() * 6); }); d.sort(function (x, y) { return x - y; }); d.shift(); vals[a[0]] = d.reduce(function (x, y) { return x + y; }, 0) + (r[a[0]] || 0); });
+      AB.forEach(function (a) { var d = [0, 0, 0, 0].map(function () { return 1 + Math.floor(Math.random() * 6); }); d.sort(function (x, y) { return x - y; }); d.shift(); vals[a[0]] = d.reduce(function (x, y) { return x + y; }, 0); });
       buildAbilityInputs(vals); renderPreview();
     });
-    $('#hero-pointbuy').addEventListener('click', function () {
-      var r = readForm().race;
-      var base = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
-      var vals = {}; AB.forEach(function (a) { vals[a[0]] = base[a[0]] + (r[a[0]] || 0); });
-      buildAbilityInputs(vals); renderPreview();
-    });
+    $('#hero-pointbuy').addEventListener('click', function () { buildAbilityInputs({ str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }); renderPreview(); });
     $('#hero-reset-abi').addEventListener('click', function () { buildAbilityInputs({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }); renderPreview(); });
     $('#hero-clear').addEventListener('click', resetForm);
     form.addEventListener('submit', async function (e) {
@@ -262,6 +599,8 @@
       var msg = $('#hero-msg'); msg.className = 'cx-form-msg'; msg.textContent = '';
       var d = readForm();
       if (d.name.length < 2) { msg.textContent = 'Введите имя героя — минимум 2 символа.'; form.elements.name.focus(); return; }
+      var tooLong = ['skills', 'spells', 'items'].filter(function (k) { return d[k].length > LIMIT[k]; });
+      if (tooLong.length) { msg.textContent = 'Слишком длинный список ' + LIMIT_LABEL[tooLong[0]] + ': ' + d[tooLong[0]].length + ' символов при лимите ' + LIMIT[tooLong[0]] + '. Уберите часть записей.'; return; }
       var payload = heroToPayload(d);
       var btn = $('#hero-save'); btn.disabled = true;
       try {

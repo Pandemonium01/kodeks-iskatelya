@@ -651,3 +651,42 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 /* Страница входа: подсказка о режиме работы */
 .cx-auth-mode { margin: 12px 2px 0; font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
 .cx-auth-mode:empty { display: none; }
+
+/* Конструктор героя: инфо-панели, списки навыков, заклинаний и снаряжения */
+.cx-info { border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 250, 240, 0.6); padding: 11px 14px; display: grid; gap: 6px; }
+.cx-info:empty { display: none; }
+.cx-info-head { font-size: 0.95rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cx-info-head strong { font-family: var(--display); font-size: 1.05rem; }
+.cx-info-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.cx-info-line { margin: 0; font-size: 0.86rem; color: var(--ink-2); line-height: 1.4; }
+.cx-info-sub { border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 2px; display: grid; gap: 6px; }
+.cx-details summary { cursor: pointer; font-weight: 700; color: var(--teal); font-size: 0.84rem; }
+.cx-details summary:hover { text-decoration: underline; }
+.cx-info-text { max-height: 260px; overflow: auto; white-space: pre-line; font-size: 0.86rem; line-height: 1.45; color: var(--ink-2); margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.55); border: 1px solid var(--line-2); }
+.cx-skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 6px; }
+.cx-skill-chk { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 250, 240, 0.55); cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--ink-2); transition: border-color .15s, background .15s; }
+.cx-skill-chk:hover { border-color: var(--gold); background: #fffaf0; }
+.cx-skill-chk input { width: 16px; height: 16px; flex: none; accent-color: var(--teal); margin: 0; }
+.cx-skill-chk small { color: var(--muted); font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; margin-left: 2px; }
+.cx-skill-chk:has(input:checked) { border-color: var(--teal); background: rgba(31, 90, 88, 0.1); color: var(--ink); }
+.cx-picker-controls { display: grid; grid-template-columns: minmax(0, 1fr) 150px 145px; gap: 8px; margin-bottom: 8px; }
+.cx-picker-controls input, .cx-picker-controls select { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: #fffaf0; color: var(--ink); font: 600 0.88rem/1.25 var(--sans); }
+.cx-picker-controls input:focus, .cx-picker-controls select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 2px rgba(192, 130, 42, .2); }
+.cx-pick-list { max-height: 270px; overflow: auto; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 250, 240, 0.45); }
+.cx-pick-row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; width: 100%; text-align: left; border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; background: #fffaf0; color: var(--ink); font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.cx-pick-row:hover { border-color: var(--gold); background: #fff6e4; }
+.cx-pick-row.is-picked { border-color: var(--teal); background: rgba(31, 90, 88, 0.1); }
+.cx-pick-main { display: grid; gap: 2px; min-width: 0; }
+.cx-pick-main strong { font-size: 0.92rem; line-height: 1.25; }
+.cx-pick-en { font-weight: 500; color: var(--muted); font-size: 0.8rem; }
+.cx-pick-main small { color: var(--muted); font-size: 0.76rem; font-weight: 700; }
+.cx-pick-main em { font-style: normal; font-size: 0.8rem; color: var(--ink-2); line-height: 1.35; }
+.cx-pick-act { flex: none; font-size: 0.76rem; font-weight: 800; color: var(--teal); white-space: nowrap; padding-top: 2px; }
+.cx-pick-row.is-picked .cx-pick-act { color: var(--teal); }
+.cx-picked-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.cx-picked-chip { cursor: pointer; font-weight: 600; }
+.cx-ab-field .cx-ab-bonus { font-style: normal; font-weight: 800; font-size: 0.72rem; color: var(--teal); min-height: 14px; }
+@media (max-width: 620px) {
+  .cx-picker-controls { grid-template-columns: 1fr; }
+  .cx-abilities-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

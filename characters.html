@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Конструктор персонажа D&D 5: раса, класс, характеристики, HP и AC. Сохраняйте героев в аккаунте.">
+<meta name="description" content="Конструктор персонажа D&D 5: все расы и подрасы из кодекса, классы, навыки, заклинания и снаряжение списками, характеристики, HP и AC. Сохраняйте героев в аккаунте.">
 <title>Конструктор персонажа — Кодекс Искателя</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32 3 59 20 59 44 32 61 5 44 5 20' fill='%23e8b25f' stroke='%231a1410' stroke-width='3'/%3E%3Cpolygon points='32 3 46 32 32 61 18 32' fill='none' stroke='%231a1410' stroke-width='3'/%3E%3Cpath d='M32 3v58M18 32h28' stroke='%231a1410' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/codex/codex.css">
@@ -31,7 +31,7 @@
   <div class="cx-paper cx-page-head">
     <div>
       <h1>Персонажи</h1>
-      <p>Соберите героя: выберите расу и класс, задайте характеристики или бросьте 4d6 — всё остальное посчитается само. Герои сохраняются в аккаунте и доступны на игровом столе.</p>
+      <p>Соберите героя: выберите расу и подрасу из кодекса, класс, навыки, заклинания и снаряжение из списков — характеристики с бонусами расы, HP и AC посчитаются сами. Герои сохраняются в аккаунте и доступны на игровом столе.</p>
     </div>
   </div>
   <div id="cx-guest-note"></div>
@@ -44,15 +44,19 @@
           <div class="cx-form-grid">
             <label class="cx-field span2"><span>Имя героя</span><input type="text" name="name" maxlength="32" placeholder="Например, Эри из Риатавина" autocomplete="off"></label>
             <label class="cx-field"><span>Раса</span><select name="race" id="hero-race"></select></label>
+            <label class="cx-field"><span>Подраса</span><select name="subrace" id="hero-subrace"></select></label>
             <label class="cx-field"><span>Класс</span><select name="cls" id="hero-cls"></select></label>
             <label class="cx-field"><span>Уровень</span><input type="number" name="level" min="1" max="20" value="1"></label>
             <label class="cx-field"><span>Второй класс (мультикласс)</span><select name="multiclass" id="hero-multiclass"></select></label>
-            <label class="cx-field span2"><span>Происхождение / предыстория</span><input type="text" name="background" maxlength="80" placeholder="Например, солдат, маг из академии, странник" autocomplete="off"></label>
+            <label class="cx-field"><span>Происхождение / предыстория</span><input type="text" name="background" maxlength="80" placeholder="Например, солдат, маг из академии, странник" autocomplete="off"></label>
+            <div class="cx-info span2" id="hero-race-info" aria-live="polite"></div>
+            <div class="cx-info span2" id="hero-class-info"></div>
           </div>
         </fieldset>
         <fieldset class="cx-form-section">
           <legend>Характеристики</legend>
           <div class="cx-abilities-row" id="hero-abilities"></div>
+          <p class="cx-hint" style="margin:8px 0 0">Вводите базовые значения (без бонусов расы): бонусы расы и подрасы прибавляются автоматически и показаны под полем.</p>
           <div class="cx-autofill-row">
             <button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="hero-roll">Бросить 4d6</button>
             <button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="hero-pointbuy">Стандартный набор</button>
@@ -60,13 +64,37 @@
           </div>
         </fieldset>
         <fieldset class="cx-form-section">
-          <legend>Детали</legend>
-          <div class="cx-form-grid">
-            <label class="cx-field span2"><span>Навыки</span><input type="text" name="skills" maxlength="300" placeholder="Акробатика, Восприятие, Убеждение…"></label>
-            <label class="cx-field span2"><span>Особенности и заклинания</span><input type="text" name="spells" maxlength="300" placeholder="Огненный шар, Второе дыхание…"></label>
-            <label class="cx-field span2"><span>Снаряжение</span><input type="text" name="items" maxlength="300" placeholder="Длинный меч, кольчуга, 10 зм"></label>
-            <label class="cx-field span2"><span>Заметки</span><textarea name="notes" rows="2" maxlength="1200" placeholder="Характер, цели, история"></textarea></label>
+          <legend>Навыки — список</legend>
+          <div class="cx-skill-grid" id="hero-skills"></div>
+          <label class="cx-field" style="margin-top:10px"><span>Другие навыки (через запятую)</span><input type="text" name="skillsExtra" maxlength="200" placeholder="Например, навыки из предыстории" autocomplete="off"></label>
+        </fieldset>
+        <fieldset class="cx-form-section">
+          <legend>Заклинания — список</legend>
+          <div class="cx-picker-controls">
+            <input type="search" id="sp-search" placeholder="Поиск заклинания…" aria-label="Поиск заклинания" autocomplete="off">
+            <select id="sp-class" aria-label="Класс заклинания"></select>
+            <select id="sp-level" aria-label="Уровень заклинания"></select>
           </div>
+          <p class="cx-hint" id="sp-count" style="margin:0 0 6px"></p>
+          <div class="cx-pick-list" id="sp-results" role="list"></div>
+          <div id="sp-selected" style="margin-top:10px"></div>
+          <label class="cx-field" style="margin-top:10px"><span>Другие заклинания и особенности</span><input type="text" name="spellsExtra" maxlength="300" placeholder="Например, Второе дыхание, Тёмное зрение" autocomplete="off"></label>
+        </fieldset>
+        <fieldset class="cx-form-section">
+          <legend>Снаряжение — список</legend>
+          <div class="cx-picker-controls">
+            <input type="search" id="it-search" placeholder="Поиск предмета…" aria-label="Поиск предмета" autocomplete="off">
+            <select id="it-type" aria-label="Тип предмета"></select>
+            <select id="it-rarity" aria-label="Редкость предмета"></select>
+          </div>
+          <p class="cx-hint" id="it-count" style="margin:0 0 6px"></p>
+          <div class="cx-pick-list" id="it-results" role="list"></div>
+          <div id="it-selected" style="margin-top:10px"></div>
+          <label class="cx-field" style="margin-top:10px"><span>Другое снаряжение (через запятую)</span><input type="text" name="itemsExtra" maxlength="250" placeholder="Например, 10 зм, верёвка, факел" autocomplete="off"></label>
+        </fieldset>
+        <fieldset class="cx-form-section">
+          <legend>Заметки</legend>
+          <label class="cx-field"><span>Характер, цели, история</span><textarea name="notes" rows="2" maxlength="1200" placeholder="Характер, цели, история"></textarea></label>
         </fieldset>
         <p class="cx-form-msg" id="hero-msg" role="alert"></p>
         <div class="cx-form-foot">
@@ -93,6 +121,7 @@
 </footer>
 <div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
 <script src="assets/codex/api.js"></script>
+<script src="data/builder-data.js"></script>
 <script src="assets/codex/site.js"></script>
 <script src="assets/codex/characters-page.js"></script>
 </body>

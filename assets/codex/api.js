@@ -99,9 +99,9 @@
     var hp = Math.max(1, Math.min(999, parseInt(b.hp, 10) || 1));
     return {
       name: String(b.name || '').trim().slice(0, 32) || 'Без имени', level: Math.max(1, Math.min(20, parseInt(b.level, 10) || 1)),
-      race: String(b.race || '').slice(0, 40) || 'Человек', cls: String(b.cls || '').slice(0, 40) || 'Воин', multiclass: String(b.multiclass || '').slice(0, 40), background: String(b.background || '').slice(0, 80),
+      race: String(b.race || '').slice(0, 60) || 'Человек', subrace: String(b.subrace || '').slice(0, 80), cls: String(b.cls || '').slice(0, 60) || 'Воин', multiclass: String(b.multiclass || '').slice(0, 60), background: String(b.background || '').slice(0, 80),
       abilities: ab, hp: hp, maxHp: Math.max(hp, parseInt(b.maxHp, 10) || hp), ac: Math.max(1, Math.min(40, parseInt(b.ac, 10) || 10)), speed: Math.max(0, Math.min(200, parseInt(b.speed, 10) || 30)),
-      skills: String(b.skills || '').slice(0, 300), features: String(b.features || '').slice(0, 600), items: String(b.items || '').slice(0, 300), spells: String(b.spells || '').slice(0, 300), notes: String(b.notes || '').slice(0, 1200), portrait: String(b.portrait || '').slice(0, 16)
+      skills: String(b.skills || '').slice(0, 600), features: String(b.features || '').slice(0, 900), items: String(b.items || '').slice(0, 1500), spells: String(b.spells || '').slice(0, 2000), notes: String(b.notes || '').slice(0, 1200), portrait: String(b.portrait || '').slice(0, 16)
     };
   }
   function newLocalToken(userId) {
