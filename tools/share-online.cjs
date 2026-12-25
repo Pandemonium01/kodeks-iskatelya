@@ -168,7 +168,9 @@ function printShareBanner(url, provider, isReconnect) {
   log('  (Telegram, WhatsApp, СМС — как удобно).');
   log('  Другу НИЧЕГО устанавливать не нужно: он открывает ссылку в браузере,');
   log('  регистрируется (логин и пароль) и вводит код приглашения из комнаты.');
-  log('  Пока это окно открыто — стол доступен в интернете. Остановить: Ctrl+C.');
+  log('  ВАЖНО: ссылка работает ТОЛЬКО пока открыто это окно online.bat.');
+  log('  Закрыли окно (или Ctrl+C) — ссылка перестаёт открываться; старые ссылки не действуют.');
+  log('  Пока окно открыто — стол доступен в интернете. Остановить: Ctrl+C.');
   log('  Туннель: ' + (provider === 'tuna' ? 'Tuna (tuna.am)' : 'Serveo (без аккаунта)'));
   log('============================================================');
   return link;
@@ -181,6 +183,16 @@ function printLanLinks(share) {
   log('');
   log('Если друзья рядом (та же сеть / Radmin VPN / Hamachi), можно открыть и так:');
   lan.forEach(function (s) { log('  ' + s.name + ': ' + s.url); });
+}
+
+function checkUrl(url) {
+  return new Promise(function (resolve) {
+    try {
+      const req = https.get(url, { timeout: 8000 }, function (res) { res.resume(); resolve(res.statusCode === 200); });
+      req.on('error', function () { resolve(false); });
+      req.on('timeout', function () { req.destroy(); resolve(false); });
+    } catch (e) { resolve(false); }
+  });
 }
 
 function clearPublicUrlSync() {
@@ -229,6 +241,13 @@ async function main() {
     published = true;
     currentUrl = url;
     await httpJson('POST', BASE + '/api/internal/public-url', { url: url });
+    let reachable = false;
+    for (let i = 0; i < 3 && !reachable; i++) { await sleep(700); reachable = await checkUrl(url + '/api/health'); }
+    if (!reachable) {
+      log('');
+      log('ВНИМАНИЕ: публичная ссылка не открывается с этого компьютера (проверка не прошла).');
+      log('Возможно, туннель недоступен в вашей сети. Подождите переподключения или попробуйте: online.bat tuna');
+    }
     if (keepTimer) clearInterval(keepTimer);
     keepTimer = setInterval(function () { if (published && currentUrl && !stopping) httpJson('POST', BASE + '/api/internal/public-url', { url: currentUrl }); }, 15000);
     if (keepTimer.unref) keepTimer.unref();

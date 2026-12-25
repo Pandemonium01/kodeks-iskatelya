@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title Кодекс Искателя — ссылка для друзей (телефон / другой ПК)
+title Kodeks Iskatelya - online link
 where node >nul 2>nul
 if errorlevel 1 (
-  echo Не найден Node.js. Установите его с https://nodejs.org/ и запустите online.bat снова.
+  echo Node.js not found. Install it from https://nodejs.org/ and run online.bat again.
   pause
   exit /b 1
 )

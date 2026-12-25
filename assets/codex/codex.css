@@ -721,3 +721,10 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-share-name { font-size: 0.76rem; font-weight: 800; letter-spacing: .04em; color: var(--muted); min-width: 150px; }
 .cx-share-row.is-public .cx-share-name { color: #7a4f14; }
 .cx-share-row code { flex: 1 1 240px; min-width: 0; font-family: var(--mono, Consolas, monospace); font-size: 0.84rem; color: var(--ink); background: #fffaf0; border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 9px; word-break: break-all; }
+
+
+/* Игровой стол: P2P-приглашение (GitHub Pages, без сервера) */
+.cx-p2p-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cx-p2p-col { min-width: 0; }
+.cx-field textarea.cx-p2p-code { font-family: var(--mono, Consolas, monospace); font-size: 0.76rem; font-weight: 500; line-height: 1.35; word-break: break-all; min-height: 64px; resize: vertical; }
+@media (max-width: 760px) { .cx-p2p-cols { grid-template-columns: 1fr; } }

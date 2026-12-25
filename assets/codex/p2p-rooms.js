@@ -1,0 +1,494 @@
+/* P2P-стол для статической версии (GitHub Pages): прямое соединение WebRTC между
+   браузером мастера и браузером игрока (телефон), без сервера и туннелей.
+   Сигнализация — одноразовыми кодами через мессенджер:
+     мастер: newOffer() -> ссылка/код приглашения (CXP1O.…)
+     игрок:  join(приглашение) -> код-ответ (CXP1A.…)
+     мастер: acceptAnswer(ответ) -> канал открыт, игрок за столом.
+   Хост-движок повторяет протокол server.js/rooms-local.js (auth_ok, room_state, чат,
+   кубики, бой, заметки), поэтому game-page.js работает с ним без изменений. */
+(function () {
+  'use strict';
+
+  var PREFIX_O = 'CXP1O.';
+  var PREFIX_A = 'CXP1A.';
+  var ICE = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.sipnet.ru:3478' },
+    { urls: 'stun:stun.sipnet.net:3478' }
+  ];
+
+  function now() { return Date.now(); }
+  function uid(prefix) { return prefix + '_' + Math.random().toString(36).slice(2, 10); }
+  function clean(v, max) { return String(v == null ? '' : v).replace(/[<>]/g, '').trim().slice(0, max || 200); }
+  function code6() { return Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0'); }
+  function roomId8() {
+    var chars = '0123456789abcdef', s = '';
+    for (var i = 0; i < 8; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+
+  /* ---------- Упаковка кодов: JSON -> gzip -> base64url (без gzip — просто base64url) ---------- */
+  function b64urlEnc(u8) {
+    var s = '';
+    for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64urlDec(str) {
+    var s = String(str || '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
+    while (s.length % 4) s += '=';
+    var bin = atob(s);
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  async function pack(obj) {
+    var bytes = new TextEncoder().encode(JSON.stringify(obj));
+    var out = bytes;
+    if (typeof CompressionStream === 'function') {
+      try {
+        var cs = new CompressionStream('gzip');
+        var w = cs.writable.getWriter();
+        w.write(bytes); w.close();
+        out = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      } catch (e) { out = bytes; }
+    }
+    return b64urlEnc(out);
+  }
+  async function unpack(token) {
+    var bytes = b64urlDec(token);
+    if (bytes.length > 1 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream === 'function') {
+      var ds = new DecompressionStream('gzip');
+      var w = ds.writable.getWriter();
+      w.write(bytes); w.close();
+      bytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  function extractCode(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    var m1 = /\?p2p=([^&\s#]+)/.exec(s);
+    var m2 = /#p2p=([^&\s#]+)/.exec(s);
+    if (m1) s = m1[1]; else if (m2) s = m2[1];
+    try { s = decodeURIComponent(s); } catch (e) {}
+    return s.replace(/\s+/g, '');
+  }
+  /* Ссылка-приглашение ставит ?p2p=…: так она попадает в лобби, а по завершении
+     joinGuest() query убирается, чтобы после входа адрес снова стал обычным game.html. */
+  function makeLink(code) {
+    return location.origin + location.pathname + '?p2p=' + code;
+  }
+
+  function makePc() {
+    return new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 0 });
+  }
+  function waitIce(pc, ms) {
+    return new Promise(function (resolve) {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      var done = false, timer = null;
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { pc.removeEventListener('icegatheringstatechange', on); } catch (e) {}
+        resolve();
+      }
+      function on() { if (pc.iceGatheringState === 'complete') finish(); }
+      pc.addEventListener('icegatheringstatechange', on);
+      timer = setTimeout(finish, ms || 4000);
+    });
+  }
+
+  function rollDiceExpr(expr) {
+    var s = String(expr || '').toLowerCase().replace(/\s+/g, '');
+    var m = /^(\d{0,2})d(\d{1,3})([+-]\d{1,3})?$/.exec(s);
+    if (!m) return null;
+    var n = m[1] === '' ? 1 : parseInt(m[1], 10);
+    var sides = parseInt(m[2], 10);
+    if (!n || n > 50 || !sides || sides > 1000) return null;
+    var mod = m[3] ? parseInt(m[3], 10) : 0;
+    var rolls = []; for (var i = 0; i < n; i++) rolls.push(1 + Math.floor(Math.random() * sides));
+    var total = rolls.reduce(function (a, b) { return a + b; }, 0) + mod;
+    return { expr: n + 'd' + sides + (mod >= 0 ? '+' + mod : mod), rolls: rolls, mod: mod, total: total, sides: sides };
+  }
+
+  /* ================= Хост (мастер, ПК) ================= */
+  function createHost(opts) {
+    opts = opts || {};
+    var hostUser = opts.user || {};
+    var emit = opts.onMessage || function () {};
+    var room = null;
+    var peers = {};
+    var closedAll = false;
+
+    function addLog(kind, text, by) {
+      if (!room) return;
+      room.log.push({ id: uid('l'), t: now(), kind: kind, by: by || '', text: String(text).slice(0, 500) });
+      if (room.log.length > 160) room.log = room.log.slice(-160);
+      room.updatedAt = now();
+    }
+    function roomState() {
+      return {
+        id: room.id, name: room.name, system: room.system, gmId: room.gmId || null, gmName: room.gmName || 'Мастер',
+        isOpen: !!room.isOpen, inviteCode: room.inviteCode, p2p: true,
+        members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!m.online }; }),
+        log: room.log.slice(-80), turn: room.turn || null, round: room.round || 0, combat: room.combat || [],
+        notes: room.notes || '', updatedAt: room.updatedAt || now()
+      };
+    }
+    function sendToPeer(p, obj) {
+      try { if (p.dc && p.dc.readyState === 'open') p.dc.send(JSON.stringify(obj)); } catch (e) {}
+    }
+    function broadcast() {
+      if (!room) return;
+      emit({ type: 'room_state', room: roomState() });
+      Object.keys(peers).forEach(function (pid) {
+        var p = peers[pid];
+        if (p && p.authed && !p.closed) sendToPeer(p, { type: 'room_state', room: roomState() });
+      });
+    }
+
+    function applyAction(member, msg, reply) {
+      var meName = member.name;
+      switch (msg.type) {
+        case 'chat': {
+          var text = clean(msg.text, 400);
+          if (!text) return;
+          addLog('chat', text, meName);
+          return;
+        }
+        case 'dice': {
+          var r = rollDiceExpr(msg.expr);
+          if (!r) { reply('Формат броска: 2d6+3'); return; }
+          var dtxt = meName + ' бросает ' + r.expr + ': ' + r.rolls.join(' + ') + (r.mod ? (r.mod > 0 ? ' + ' + r.mod : ' ' + r.mod) : '') + ' = ' + r.total;
+          addLog('dice', dtxt, meName);
+          return;
+        }
+        case 'combat_add': {
+          var cname = clean(msg.name, 40); if (!cname) return;
+          var hp = Math.max(1, Math.min(999, parseInt(msg.hp, 10) || 10));
+          var init = parseInt(msg.init, 10);
+          room.combat = room.combat || [];
+          room.combat.push({ id: uid('c'), name: cname, hp: hp, maxHp: hp, init: isFinite(init) ? init : null, active: false });
+          if (room.combat.length === 1 && room.turn === null) room.turn = room.combat[0].id;
+          addLog('system', meName + ' добавляет в бой: ' + cname + ' (HP ' + hp + ').', meName);
+          return;
+        }
+        case 'combat_remove': {
+          room.combat = (room.combat || []).filter(function (c) { return c.id !== msg.id; });
+          if (room.turn === msg.id) room.turn = room.combat[0] ? room.combat[0].id : null;
+          return;
+        }
+        case 'combat_damage':
+        case 'combat_heal': {
+          var c = (room.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!c) return;
+          var amount = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
+          if (msg.type === 'combat_damage') {
+            c.hp = Math.max(0, c.hp - amount);
+            addLog('combat', meName + ': ' + c.name + ' получает ' + amount + ' урона (осталось HP ' + c.hp + ').', meName);
+          } else {
+            c.hp = Math.min(c.maxHp, c.hp + amount);
+            addLog('combat', meName + ' лечит ' + c.name + ' на ' + amount + ' HP (сейчас ' + c.hp + ').', meName);
+          }
+          return;
+        }
+        case 'combat_init': {
+          var ci = (room.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!ci) return;
+          var roll = 1 + Math.floor(Math.random() * 20);
+          ci.init = roll;
+          addLog('dice', meName + ' бросает инициативу для ' + ci.name + ': d20 = ' + roll, meName);
+          return;
+        }
+        case 'combat_next': {
+          if (!room.combat || !room.combat.length) return;
+          var ordered = room.combat.slice().sort(function (a, b) { return (b.init == null ? -1 : b.init) - (a.init == null ? -1 : a.init); });
+          var idx = ordered.findIndex(function (x) { return x.id === room.turn; });
+          idx++;
+          if (idx >= ordered.length) { idx = 0; room.round = (room.round || 0) + 1; }
+          room.combat = ordered;
+          room.turn = ordered[idx].id;
+          if (!room.round) room.round = 1;
+          addLog('system', 'Ход: ' + ordered[idx].name + ' (раунд ' + room.round + ').', meName);
+          return;
+        }
+        case 'combat_reset': {
+          room.combat = []; room.turn = null; room.round = 0;
+          addLog('system', meName + ' завершает бой.', meName);
+          return;
+        }
+        case 'notes': {
+          room.notes = String(msg.notes || '').slice(0, 4000);
+          addLog('system', meName + ' обновляет заметки мастера.', meName);
+          return;
+        }
+        default:
+          reply('Неизвестное действие');
+      }
+    }
+
+    function disposePeer(peer) {
+      if (!peer || peer.closed) return;
+      peer.closed = true;
+      clearTimeout(peer.authTimer);
+      try { if (peer.dc) peer.dc.close(); } catch (e) {}
+      try { peer.pc.close(); } catch (e) {}
+      delete peers[peer.pid];
+    }
+    function onPeerGone(peer) {
+      if (!peer || peer.closed) return;
+      var wasAuthed = peer.authed, memId = peer.memberId, pname = peer.name || 'Игрок';
+      var reject = peer._rejectConnected;
+      disposePeer(peer);
+      if (reject) reject(new Error('Соединение закрыто.'));
+      if (wasAuthed && room) {
+        room.members = room.members.filter(function (m) { return m.id !== memId; });
+        addLog('system', pname + ' покидает стол.', pname);
+        broadcast();
+      }
+    }
+
+    function register(peer, msg) {
+      if (!room) { sendToPeer(peer, { type: 'error', message: 'Стол ещё не создан.' }); return; }
+      var name = clean(msg.user && msg.user.name, 40) || 'Игрок';
+      if (room.members.length >= 9) { sendToPeer(peer, { type: 'error', message: 'За столом уже максимум игроков.' }); return; }
+      var memberId = 'p_' + peer.pid;
+      var m = room.members.filter(function (x) { return x.id === memberId; })[0];
+      if (!m) { m = { id: memberId, name: name, role: 'player', online: true }; room.members.push(m); }
+      else { m.name = name; m.online = true; }
+      peer.authed = true; peer.memberId = memberId; peer.name = name;
+      clearTimeout(peer.authTimer);
+      sendToPeer(peer, { type: 'auth_ok', user: { id: memberId, name: name, guest: true, local: true, p2p: true }, rooms: [] });
+      addLog('system', name + ' присоединяется к столу.', name);
+      if (peer._resolveConnected) { peer._resolveConnected({ memberId: memberId, name: name }); peer._resolveConnected = null; peer._rejectConnected = null; }
+      broadcast();
+    }
+
+    function wirePeer(peer, dc) {
+      peer.dc = dc;
+      dc.onopen = function () {
+        peer.authTimer = setTimeout(function () {
+          if (!peer.authed) { try { dc.close(); } catch (e) {} onPeerGone(peer); }
+        }, 12000);
+      };
+      dc.onmessage = function (ev) {
+        var msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (!msg || typeof msg.type !== 'string') return;
+        if (!peer.authed) {
+          if (msg.type === 'auth' && msg.user) register(peer, msg);
+          return;
+        }
+        if (!room) return;
+        var member = room.members.filter(function (m) { return m.id === peer.memberId; })[0];
+        if (!member) { sendToPeer(peer, { type: 'error', message: 'Вы не в этой комнате' }); return; }
+        function reply(text) { sendToPeer(peer, { type: 'error', message: text }); }
+        if (msg.type === 'ping') { sendToPeer(peer, { type: 'pong' }); return; }
+        if (msg.type === 'room_list') { sendToPeer(peer, { type: 'room_list', rooms: [] }); return; }
+        if (msg.type === 'kick') { reply('Только мастер может исключать игроков'); return; }
+        if (msg.type === 'leave_room') {
+          room.members = room.members.filter(function (m) { return m.id !== peer.memberId; });
+          addLog('system', peer.name + ' покидает стол.', peer.name);
+          sendToPeer(peer, { type: 'room_list', rooms: [] });
+          var old = peer; old.authed = false; disposePeer(old);
+          broadcast();
+          return;
+        }
+        applyAction(member, msg, reply);
+        broadcast();
+      };
+      dc.onclose = function () { onPeerGone(peer); };
+      dc.onerror = function () {};
+      peer.pc.onconnectionstatechange = function () {
+        var st = peer.pc && peer.pc.connectionState;
+        if (st === 'failed' || st === 'closed') onPeerGone(peer);
+      };
+      peer.pc.oniceconnectionstatechange = function () {
+        if (peer.pc && peer.pc.iceConnectionState === 'failed') onPeerGone(peer);
+      };
+    }
+
+    async function newOffer() {
+      if (!room) throw new Error('Сначала создайте P2P-стол.');
+      if (closedAll) throw new Error('Соединение закрыто.');
+      // Убираем старые неиспользованные приглашения (старше 15 минут).
+      Object.keys(peers).forEach(function (pid) {
+        var p = peers[pid];
+        if (p && !p.authed && p.createdAt && now() - p.createdAt > 15 * 60 * 1000) disposePeer(p);
+      });
+      var pid = Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 4);
+      var pc = makePc();
+      var peer = { pid: pid, pc: pc, dc: null, authed: false, closed: false, createdAt: now(), authTimer: null };
+      peers[pid] = peer;
+      peer.connected = new Promise(function (resolve, reject) { peer._resolveConnected = resolve; peer._rejectConnected = reject; });
+      wirePeer(peer, pc.createDataChannel('cx', { ordered: true }));
+      var offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIce(pc, 4000);
+      var sdp = pc.localDescription && pc.localDescription.sdp;
+      if (!sdp) { disposePeer(peer); throw new Error('Не удалось подготовить приглашение.'); }
+      var code = PREFIX_O + await pack({ t: 'o', pid: pid, sdp: sdp });
+      return { code: code, link: makeLink(code), pid: pid };
+    }
+
+    async function acceptAnswer(input) {
+      if (!room) throw new Error('Сначала создайте P2P-стол.');
+      var code = extractCode(input);
+      if (code.indexOf(PREFIX_A) !== 0) throw new Error('Это не код-ответ (нужен код, начинающийся на CXP1A…).');
+      var payload;
+      try { payload = await unpack(code.slice(PREFIX_A.length)); } catch (e) { throw new Error('Повреждённый код-ответ. Скопируйте его целиком.'); }
+      var peer = payload && peers[payload.pid];
+      if (!peer || peer.closed) throw new Error('Приглашение устарело — нажмите «Новое приглашение» и отправьте другу свежую ссылку.');
+      if (!payload.sdp) throw new Error('Повреждённый код-ответ.');
+      try { await peer.pc.setRemoteDescription({ type: 'answer', sdp: payload.sdp }); }
+      catch (e) { throw new Error('Не удалось применить код-ответ. Попросите друга нажать «Принять приглашение» ещё раз и пришлите новый код.'); }
+      var timeout = new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error('Друг не подключился за 25 секунд. Проверьте, что он открыл ссылку и отправил именно этот код-ответ; при необходимости создайте новое приглашение.')); }, 25000);
+      });
+      return await Promise.race([peer.connected, timeout]);
+    }
+
+    function closeAllPeers() {
+      Object.keys(peers).forEach(function (pid) { var p = peers[pid]; if (p) { if (p._rejectConnected) p._rejectConnected(new Error('Соединение закрыто.')); disposePeer(p); } });
+      peers = {};
+    }
+
+    function send(msg) {
+      msg = msg || {};
+      if (closedAll) return;
+      if (msg.type === 'create_room') {
+        if (room) { emit({ type: 'error', message: 'P2P-стол уже создан.' }); return; }
+        var uname = clean(hostUser.name || hostUser.displayName, 40) || 'Мастер';
+        var id = roomId8();
+        room = {
+          id: id, name: clean(msg.name, 40) || 'P2P-кампания', system: clean(msg.system || 'D&D 5e', 20),
+          gmId: hostUser.id || 'gm', gmName: uname, isOpen: false, inviteCode: code6(),
+          members: [{ id: hostUser.id || 'gm', name: uname, role: 'gm', online: true }],
+          log: [], turn: null, round: 0, combat: [], notes: '', createdAt: now(), updatedAt: now()
+        };
+        addLog('system', uname + ' создаёт комнату «' + room.name + '» (P2P).', uname);
+        emit({ type: 'room_created', roomId: id });
+        emit({ type: 'room_state', room: roomState() });
+        return;
+      }
+      if (!room) { emit({ type: 'error', message: 'Сначала создайте P2P-стол.' }); return; }
+      if (msg.type === 'room_list') { emit({ type: 'room_list', rooms: [] }); return; }
+      if (msg.type === 'ping') { emit({ type: 'pong' }); return; }
+      if (msg.type === 'leave_room') {
+        closeAllPeers();
+        room = null;
+        emit({ type: 'room_list', rooms: [] });
+        return;
+      }
+      if (msg.type === 'kick') {
+        var member = room.members.filter(function (m) { return m.id === msg.userId; })[0];
+        if (!member || member.role === 'gm') return;
+        var kp = null;
+        Object.keys(peers).forEach(function (pid) { if (peers[pid] && peers[pid].memberId === member.id) kp = peers[pid]; });
+        room.members = room.members.filter(function (m) { return m.id !== msg.userId; });
+        addLog('system', member.name + ' исключён из комнаты.', hostUser.name || 'Мастер');
+        if (kp) { sendToPeer(kp, { type: 'kicked', roomId: room.id }); disposePeer(kp); }
+        broadcast();
+        return;
+      }
+      var hostMember = room.members.filter(function (m) { return m.role === 'gm'; })[0] || room.members[0];
+      applyAction(hostMember, msg, function (text) { emit({ type: 'error', message: text }); });
+      broadcast();
+    }
+
+    function close() {
+      closedAll = true;
+      closeAllPeers();
+      room = null;
+    }
+
+    return { role: 'host', isHost: true, send: send, newOffer: newOffer, acceptAnswer: acceptAnswer, close: close };
+  }
+
+  /* ================= Гость (телефон) ================= */
+  function createGuest(opts) {
+    opts = opts || {};
+    var guestUser = opts.user || {};
+    var emit = opts.onMessage || function () {};
+    var pc = null, dc = null, closed = false, waitTimer = null, connectedOnce = false;
+
+    function onClosed(message) {
+      if (closed) return;
+      clearTimeout(waitTimer);
+      waitTimer = null;
+      emit({ type: 'p2p_closed', message: message || 'P2P-соединение закрыто.' });
+    }
+    function clearWait() {
+      if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; }
+      connectedOnce = true;
+    }
+    function wire() {
+      if (!dc) return;
+      dc.onopen = function () {
+        try { dc.send(JSON.stringify({ type: 'auth', user: { id: guestUser.id, name: guestUser.name || guestUser.displayName || 'Игрок' } })); } catch (e) {}
+      };
+      dc.onmessage = function (ev) {
+        var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (!m || typeof m.type !== 'string') return;
+        if (!connectedOnce) clearWait();
+        emit(m);
+      };
+      dc.onclose = function () { if (!closed) onClosed(connectedOnce ? 'Связь с мастером потеряна.' : 'Не удалось соединиться с мастером. Попробуйте создать новое приглашение.'); };
+      dc.onerror = function () {};
+    }
+
+    async function join(input) {
+      if (closed) throw new Error('Соединение закрыто.');
+      if (pc) { try { pc.close(); } catch (e) {} pc = null; dc = null; }
+      var code = extractCode(input);
+      if (code.indexOf(PREFIX_O) !== 0) throw new Error('Это не ссылка-приглашение мастера (нужен код, начинающийся на CXP1O…).');
+      var payload;
+      try { payload = await unpack(code.slice(PREFIX_O.length)); } catch (e) { throw new Error('Повреждённое приглашение. Скопируйте ссылку-приглашение целиком.'); }
+      if (!payload || !payload.sdp) throw new Error('Повреждённое приглашение. Попросите мастера скинуть ссылку ещё раз.');
+      pc = makePc();
+      pc.ondatachannel = function (ev) { dc = ev.channel; wire(); };
+      pc.onconnectionstatechange = function () {
+        if (!pc) return;
+        if (pc.connectionState === 'failed') onClosed('Не удалось установить прямое соединение: похоже, сеть слишком строгая (симметричный NAT). Попробуйте Wi‑Fi или другое мобильное соединение.');
+      };
+      pc.oniceconnectionstatechange = function () {
+        if (pc && pc.iceConnectionState === 'failed') onClosed('Не удалось установить прямое соединение: похоже, сеть слишком строгая (симметричный NAT). Попробуйте Wi‑Fi или другое мобильное соединение.');
+      };
+      await pc.setRemoteDescription({ type: 'offer', sdp: payload.sdp });
+      var answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await waitIce(pc, 4000);
+      var sdp = pc.localDescription && pc.localDescription.sdp;
+      if (!sdp) throw new Error('Не удалось подготовить код-ответ.');
+      var outCode = PREFIX_A + await pack({ t: 'a', pid: payload.pid, sdp: sdp });
+      clearTimeout(waitTimer);
+      waitTimer = setTimeout(function () {
+        if (!connectedOnce && !closed) onClosed('Мастер не подключил ваш код-ответ. Проверьте, что вы отправили ему код целиком, или попросите новое приглашение.');
+      }, 180000);
+      return { code: outCode };
+    }
+
+    function send(msg) {
+      if (!dc || dc.readyState !== 'open') { emit({ type: 'error', message: 'Нет соединения с мастером. Подождите немного или попросите новое приглашение.' }); return; }
+      try { dc.send(JSON.stringify(msg || {})); } catch (e) { emit({ type: 'error', message: 'Не удалось отправить сообщение мастеру.' }); }
+    }
+
+    function close() {
+      closed = true;
+      clearTimeout(waitTimer); waitTimer = null;
+      try { if (dc) dc.close(); } catch (e) {}
+      try { if (pc) pc.close(); } catch (e) {}
+      dc = null; pc = null;
+    }
+
+    return { role: 'guest', isHost: false, join: join, send: send, close: close };
+  }
+
+  window.CXP2P = {
+    createHost: createHost,
+    createGuest: createGuest,
+    extractCode: extractCode,
+    makeLink: makeLink,
+    ICE: ICE
+  };
+})();

@@ -1081,7 +1081,7 @@
   var CUSTOM_LABELS = {
     size: { tiny: 'Крошечный', small: 'Маленький', medium: 'Средний', large: 'Большой', huge: 'Огромный', gargantuan: 'Громадный' },
     rarity: { common: 'Обычный', uncommon: 'Необычный', rare: 'Редкий', 'very rare': 'Очень редкий', legendary: 'Легендарный', artifact: 'Артефакт' },
-    category: { armory: 'Оружие', armor: 'Броня', magic: 'Магический предмет', potion: 'Зелье', scroll: 'Свитки', misc: 'Прочее' },
+    category: { armory: 'Оружие', armor: 'Броня', magic: 'Магический предмет', potion: 'Зелье', scroll: 'Свиток', misc: 'Прочее', wondrous: 'Чудесный предмет', ring: 'Кольцо', staff: 'Посох', rod: 'Жезл', wand: 'Волшебная палочка', tool: 'Инструмент' },
     school: { abjuration: 'Ограждение', conjuration: 'Вызов', divination: 'Прорицание', enchantment: 'Очарование', evocation: 'Воплощение', illusion: 'Иллюзия', necromancy: 'Некромантия', transmutation: 'Превращение' }
   };
   function customLabel(group, v) { return (CUSTOM_LABELS[group] && CUSTOM_LABELS[group][v]) || cap(v); }

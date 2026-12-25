@@ -3,7 +3,7 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, share: null, shareJson: '' };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, share: null, shareJson: '' };
   var lobby = $('#game-lobby'), roomView = $('#game-room');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -33,11 +33,17 @@
     return { id: 'guest_' + sid, login: 'guest_' + sid, name: nm, displayName: nm, guest: true, localGuest: true };
   }
 
+  function disconnectLocal() {
+    if (state.localConn) { try { state.localConn.close(); } catch (e) {} state.localConn = null; }
+  }
+
   function connectLocal() {
     if (!state.me) { showLoginRequired(); return; }
+    if (state.p2p) { disconnectLocal(); return; }
     if (!window.CXLocalRooms) { showBanner('Локальный модуль комнат не загрузился — обновите страницу.'); return; }
+    disconnectLocal();
     hideOffline();
-    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. <strong>Чтобы играть с друзьями с других компьютеров или с телефона</strong>, запустите на своём ПК <code>online.bat</code> — он покажет ссылку, которую друг просто откроет в браузере телефона (ничего устанавливать ему не нужно). Для той же сети / Radmin VPN подойдёт и <code>start.bat</code>.</span>');
+    showBanner('<span><strong>Локальный режим комнат.</strong> Сервер не запущен, поэтому стол синхронизируется между вкладками и окнами этого браузера: откройте сайт в новой вкладке или окне и войдите тем же аккаунтом или гостем (каждая вкладка получает своё имя гостя) — вы увидите комнату в списке и сможете играть за мастера и игрока. <strong>Чтобы играть с друзьями с других компьютеров или с телефона</strong>, используйте блок «Пригласить друга» выше: P2P-стол работает прямо на GitHub Pages, без сервера и туннелей (ссылка-приглашение и код-ответ в мессенджере). Для той же сети / Radmin VPN подойдёт и <code>start.bat</code>.</span>');
     state.authed = true; state.wsOpen = true; state.connectedOnce = true;
     state.localConn = window.CXLocalRooms.connect({
       user: function () { return state.me || API.user(); },
@@ -78,6 +84,7 @@
 
   function send(obj) {
     if (state.localConn) { state.localConn.send(obj); return true; }
+    if (state.p2p) { state.p2p.send(obj); return true; }
     if (state.ws && state.ws.readyState === 1) { state.ws.send(JSON.stringify(obj)); return true; }
     toast('Нет соединения с игровым столом. Подождите секунду…');
     return false;
@@ -98,12 +105,15 @@
   // Блок «Пригласить друзей»: ссылки для входа с других компьютеров (локальная сеть, VPN, публичный туннель).
   function renderShare() {
     var host = $('#game-share'); if (!host) return;
-    if (state.localMode) { host.innerHTML = ''; return; }
-    var sh = state.share && Array.isArray(state.share.share) ? state.share.share : [];
-    var sig = JSON.stringify(sh);
+    var sh = state.share && !state.localMode && Array.isArray(state.share.share) ? state.share.share : [];
+    var sig = JSON.stringify([state.localMode, sh]);
     if (sig === state.shareJson) return;
     state.shareJson = sig;
-    if (!sh.length) { host.innerHTML = ''; return; }
+    if (!sh.length) {
+      host.innerHTML = state.localMode && !state.room ? p2pInviteHtml() : '';
+      bindP2PInvite(host);
+      return;
+    }
     var hasPublic = sh.some(function (s) { return s.public; });
     var rows = sh.map(function (s) {
       return '<div class="cx-share-row' + (s.public ? ' is-public' : '') + '"><span class="cx-share-name">' + esc(s.name) + '</span><code>' + esc(s.url) + '</code><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" data-copy="' + esc(s.url) + '">копировать</button></div>';
@@ -112,7 +122,7 @@
       '<h2 id="share-title">Пригласить друзей</h2>' +
       '<p class="cx-hint" style="margin:0 0 10px">Отправьте другу ссылку и код приглашения из комнаты: друг открывает ссылку в браузере (с телефона — без установки чего-либо), регистрируется (логин и пароль), вводит код — и оказывается за вашим столом.</p>' +
       '<div class="cx-share-links">' + rows + '</div>' +
-      (hasPublic ? '' : '<p class="cx-hint" style="margin:10px 0 0">Чтобы играть <strong>через интернет</strong> без Radmin VPN и Hamachi (например, друг с телефона, вы с ПК), запустите на своём ПК <strong>online.bat</strong> — появится публичная ссылка, и она сразу появится в этом блоке. Другу с телефона ничего устанавливать не нужно: он просто откроет ссылку в браузере.</p>') +
+      (hasPublic ? '<p class="cx-hint" style="margin:10px 0 0">Публичная ссылка действует, <strong>пока на вашем ПК открыто окно online.bat</strong>. Закрыли окно или связь оборвалась — ссылка перестанет открываться; запустите online.bat снова, и в блоке появится новая ссылка.</p>' : '<p class="cx-hint" style="margin:10px 0 0">Чтобы играть <strong>через интернет</strong> без Radmin VPN и Hamachi (например, друг с телефона, вы с ПК), запустите на своём ПК <strong>online.bat</strong> — появится публичная ссылка, и она сразу появится в этом блоке. Другу с телефона ничего устанавливать не нужно: он просто откроет ссылку в браузере.</p>') +
       '</section>';
     $$('[data-copy]', host).forEach(function (b) {
       b.addEventListener('click', function () { copyText(b.getAttribute('data-copy'), 'Ссылка скопирована'); });
@@ -121,6 +131,182 @@
   async function loadShare() {
     if (state.localMode) return;
     try { state.share = await API.get('/api/health'); renderShare(); } catch (e) {}
+  }
+
+  // ---------- P2P-стол на GitHub Pages (WebRTC, без сервера и туннелей) ----------
+  function p2pInviteHtml() {
+    return '<section class="cx-paper cx-share-card" aria-labelledby="p2p-title">' +
+      '<h2 id="p2p-title">Пригласить друга (сайт на GitHub Pages, без туннелей)</h2>' +
+      '<p class="cx-hint" style="margin:0 0 10px">Браузеры соединяются <strong>напрямую</strong> (WebRTC), поэтому сервер и туннели не нужны, а ссылка не умирает вместе с окном online.bat. Обменяйтесь кодами в мессенджере: <strong>мастер</strong> копирует ссылку-приглашение и отправляет другу → <strong>друг с телефона</strong> открывает её и присылает код-ответ → мастер вставляет код-ответ и нажимает «Подключить». После этого стол работает как обычно: кубики, бой, чат, заметки. Пока страница мастера открыта — стол доступен; новых друзей можно приглашать в комнате кнопкой «Пригласить ещё игрока».</p>' +
+      '<div class="cx-p2p-cols">' +
+        '<div class="cx-p2p-col">' +
+          '<label class="cx-field"><span>Вы мастер (ПК): название кампании</span><input type="text" class="cx-input" id="p2p-name" maxlength="40" value="P2P-кампания" autocomplete="off"></label>' +
+          '<div class="cx-form-foot" style="margin-top:8px"><button type="button" class="cx-btn cx-btn-primary" id="p2p-host-btn">Создать P2P-стол</button></div>' +
+          (state.p2pRole === 'host' && state.p2pOffer
+            ? '<label class="cx-field" style="margin-top:12px"><span>Ссылка-приглашение — отправьте другу (или просто код комнаты)</span><textarea class="cx-input cx-p2p-code" id="p2p-offer-out" rows="3" readonly>' + esc(state.p2pOffer.link) + '</textarea></label>' +
+              '<div class="cx-form-foot" style="margin-top:6px"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-offer-copy">Копировать ссылку</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="p2p-offer-new">Новое приглашение</button></div>' +
+              '<label class="cx-field" style="margin-top:10px"><span>Код-ответ от друга (начинается на CXP1A…)</span><textarea class="cx-input cx-p2p-code" id="p2p-answer-in" rows="3" placeholder="Вставьте сюда код-ответ" autocomplete="off">' + esc(state.p2pWait || '') + '</textarea></label>' +
+              '<div class="cx-form-foot" style="margin-top:6px"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="p2p-connect-btn">Подключить</button><span class="cx-hint" id="p2p-invite-msg">' + esc(state.p2pNote || '') + '</span></div>'
+            : '<p class="cx-hint" style="margin:10px 0 0" id="p2p-invite-msg">' + esc(state.p2pNote || '') + '</p>') +
+        '</div>' +
+        '<div class="cx-p2p-col">' +
+          '<label class="cx-field"><span>Вы игрок (телефон): ссылка или код мастера</span><textarea class="cx-input cx-p2p-code" id="p2p-offer-in" rows="3" placeholder="Вставьте сюда ссылку-приглашение, код CXP1O… или код комнаты" autocomplete="off">' + esc(state.p2pInvite || '') + '</textarea></label>' +
+          '<div class="cx-form-foot" style="margin-top:8px"><button type="button" class="cx-btn cx-btn-dark" id="p2p-join-btn">Присоединиться к P2P-столу</button></div>' +
+          '<p class="cx-form-msg" id="p2p-join-msg" role="alert">' + esc(state.p2pJoinMsg || '') + '</p>' +
+          (state.p2pAnswer ? '<label class="cx-field"><span>Код-ответ — скопируйте и отправьте мастеру</span><textarea class="cx-input cx-p2p-code" id="p2p-answer-out" rows="3" readonly>' + esc(state.p2pAnswer) + '</textarea></label>' +
+            '<div class="cx-form-foot" style="margin-top:6px"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-answer-copy">Копировать код-ответ</button><span class="cx-hint">Ждём, пока мастер вставит код…</span></div>' : '') +
+          '<p class="cx-hint" style="margin:8px 0 0">Работает, пока у мастера открыта эта страница. Если соединение не устанавливается (мобильный оператор с «симметричным NAT»), попробуйте Wi‑Fi или попросите новое приглашение.</p>' +
+        '</div>' +
+      '</div>' +
+      '</section>';
+  }
+
+  function bindP2PInvite(host) {
+    if (!host) return;
+    var hostBtn = $('#p2p-host-btn', host);
+    if (hostBtn) hostBtn.addEventListener('click', p2pHostStart);
+    var copyOffer = $('#p2p-offer-copy', host);
+    if (copyOffer) copyOffer.addEventListener('click', function () { if (state.p2pOffer) copyText(state.p2pOffer.link, 'Ссылка-приглашение скопирована'); });
+    var newOffer = $('#p2p-offer-new', host);
+    if (newOffer) newOffer.addEventListener('click', function () { if (state.p2p && state.p2pRole === 'host') makeP2POffer(); });
+    var connectBtn = $('#p2p-connect-btn', host);
+    if (connectBtn) connectBtn.addEventListener('click', p2pHostConnect);
+    var ansIn = $('#p2p-answer-in', host);
+    if (ansIn) ansIn.addEventListener('input', function () { state.p2pWait = ansIn.value; });
+    var joinBtn = $('#p2p-join-btn', host);
+    if (joinBtn) joinBtn.addEventListener('click', p2pGuestJoin);
+    var offerIn = $('#p2p-offer-in', host);
+    if (offerIn) offerIn.addEventListener('input', function () { state.p2pInvite = offerIn.value; });
+    var copyAns = $('#p2p-answer-copy', host);
+    if (copyAns) copyAns.addEventListener('click', function () { if (state.p2pAnswer) copyText(state.p2pAnswer, 'Код-ответ скопирован'); });
+  }
+
+  function setFieldVal(id, v) {
+    var el = $('#' + id); if (!el) return;
+    if (el.value === v) return;
+    if (!el.readOnly && document.activeElement === el) return;
+    el.value = v;
+  }
+  function setFieldText(id, v) {
+    var el = $('#' + id); if (el && el.textContent !== v) el.textContent = v;
+  }
+  function updateP2PFields() {
+    var link = state.p2pOffer ? state.p2pOffer.link : '';
+    setFieldVal('p2p-offer-out', link); setFieldVal('p2p-room-offer-out', link);
+    setFieldVal('p2p-answer-in', state.p2pWait || ''); setFieldVal('p2p-room-answer-in', state.p2pWait || '');
+    setFieldText('p2p-invite-msg', state.p2pNote || ''); setFieldText('p2p-room-invite-msg', state.p2pNote || '');
+    setFieldVal('p2p-offer-in', state.p2pInvite || '');
+    setFieldText('p2p-join-msg', state.p2pJoinMsg || '');
+    setFieldVal('p2p-answer-out', state.p2pAnswer || '');
+  }
+  function refreshP2PInvite() {
+    if (!state.room) { state.shareJson = ''; renderShare(); }
+    updateP2PFields();
+  }
+
+  function p2pRoomPanelHtml() {
+    return '<section class="cx-paper cx-share-card" id="p2p-room-panel" aria-labelledby="p2p-room-panel-title">' +
+      '<h2 id="p2p-room-panel-title">Пригласить игрока по P2P</h2>' +
+      '<p class="cx-hint" style="margin:0 0 8px">1. Скопируйте ссылку-приглашение и отправьте другу в Telegram / WhatsApp. 2. Друг откроет её на телефоне, нажмёт «Присоединиться к P2P-столу» и пришлёт вам код-ответ. 3. Вставьте код-ответ сюда и нажмите «Подключить». 4. Для следующего игрока нажмите «Новое приглашение».</p>' +
+      '<label class="cx-field"><span>Ссылка-приглашение для друга</span><textarea class="cx-input cx-p2p-code" id="p2p-room-offer-out" rows="3" readonly placeholder="Готовлю приглашение…"></textarea></label>' +
+      '<div class="cx-form-foot" style="margin-top:6px"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-room-offer-copy">Копировать ссылку</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="p2p-room-offer-new">Новое приглашение</button></div>' +
+      '<label class="cx-field" style="margin-top:10px"><span>Код-ответ от друга (CXP1A…)</span><textarea class="cx-input cx-p2p-code" id="p2p-room-answer-in" rows="3" placeholder="Вставьте сюда код-ответ" autocomplete="off"></textarea></label>' +
+      '<div class="cx-form-foot" style="margin-top:6px"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="p2p-room-connect-btn">Подключить</button><span class="cx-hint" id="p2p-room-invite-msg"></span></div>' +
+      '</section>';
+  }
+
+  async function p2pHostStart() {
+    if (!window.CXP2P) { toast('Модуль P2P не загрузился — обновите страницу.'); return; }
+    var nameEl = $('#p2p-name');
+    var name = ((nameEl && nameEl.value) || '').trim();
+    if (name.length < 2) { toast('Название кампании — минимум 2 символа'); if (nameEl) nameEl.focus(); return; }
+    try {
+      state.p2p = window.CXP2P.createHost({ user: p2pUser(), onMessage: handle });
+      state.p2pRole = 'host';
+      state.p2pOffer = null; state.p2pWait = ''; state.p2pNote = 'Готовлю ссылку-приглашение…'; state.p2pAnswer = ''; state.p2pJoinMsg = '';
+      state.wsOpen = true; state.connectedOnce = true; state.authed = true;
+      disconnectLocal();
+      send({ type: 'create_room', name: name, system: 'D&D 5e', isOpen: false });
+      makeP2POffer();
+    } catch (e) {
+      state.p2p = null; state.p2pRole = '';
+      toast(e && e.message ? e.message : 'Не удалось создать P2P-стол');
+    }
+  }
+
+  async function makeP2POffer() {
+    if (!state.p2p || state.p2pRole !== 'host') return;
+    state.p2pOffer = null; state.p2pNote = 'Готовлю ссылку-приглашение…';
+    refreshP2PInvite();
+    try {
+      var res = await state.p2p.newOffer();
+      if (!state.p2p || state.p2pRole !== 'host') return;
+      state.p2pOffer = res; state.p2pNote = 'Ссылка готова: скопируйте её и отправьте другу.';
+    } catch (e) {
+      state.p2pNote = (e && e.message) ? e.message : 'Не удалось подготовить приглашение';
+    }
+    refreshP2PInvite();
+  }
+
+  async function p2pHostConnect() {
+    if (!state.p2p || state.p2pRole !== 'host') return;
+    var raw = (state.p2pWait || '').trim();
+    if (!raw) { state.p2pNote = 'Вставьте код-ответ, который прислал друг.'; refreshP2PInvite(); return; }
+    state.p2pNote = 'Подключаю друга…';
+    refreshP2PInvite();
+    try {
+      await state.p2p.acceptAnswer(raw);
+      state.p2pWait = ''; state.p2pNote = 'Друг подключён!';
+      if (state.p2p && state.p2pRole === 'host') makeP2POffer();
+      else refreshP2PInvite();
+    } catch (e) {
+      state.p2pNote = (e && e.message) ? e.message : 'Не удалось подключить друга';
+      refreshP2PInvite();
+      toast(state.p2pNote);
+    }
+  }
+
+  async function p2pGuestJoin() {
+    if (!window.CXP2P) { toast('Модуль P2P не загрузился — обновите страницу.'); return; }
+    var raw = (state.p2pInvite || '').trim();
+    if (!raw) { state.p2pJoinMsg = 'Вставьте ссылку-приглашение или код мастера.'; refreshP2PInvite(); return; }
+    state.p2pJoinMsg = 'Готовлю код-ответ…'; state.p2pAnswer = ''; state.p2pNote = '';
+    refreshP2PInvite();
+    disconnectLocal();
+    if (!state.p2p || state.p2pRole !== 'guest') {
+      state.p2p = window.CXP2P.createGuest({ user: p2pUser(), onMessage: handle });
+      state.p2pRole = 'guest';
+    }
+    try {
+      var res = await state.p2p.join(raw);
+      state.p2pAnswer = res.code;
+      state.p2pJoinMsg = 'Код-ответ готов. Скопируйте его и отправьте мастеру — как только он вставит код, стол откроется автоматически.';
+      try { if (window.CXP2P && /[?&]p2p=/.test(location.search)) history.replaceState(null, '', location.pathname); } catch (e) {}
+    } catch (e) {
+      state.p2pJoinMsg = (e && e.message) ? e.message : 'Не удалось принять приглашение';
+      if (state.p2p) { try { state.p2p.close(); } catch (err) {} }
+      state.p2p = null; state.p2pRole = '';
+      if (state.localMode && state.me) { state.me = localRoomIdentity(); connectLocal(); }
+    }
+    refreshP2PInvite();
+  }
+
+  function p2pUser() {
+    var u = state.me || API.user() || localRoomIdentity();
+    return { id: u.id, name: u.name || u.displayName || u.login || 'Игрок' };
+  }
+
+  function leaveP2P() {
+    if (state.p2p) { try { state.p2p.close(); } catch (e) {} }
+    state.p2p = null; state.p2pRole = '';
+    state.p2pOffer = null; state.p2pWait = ''; state.p2pNote = 'Стол закрыт.'; state.p2pAnswer = ''; state.p2pInvite = ''; state.p2pPanelOpen = false;
+    state.room = null; state.wantRoom = null; state.wsOpen = false; state.shareJson = '';
+    if (state.localMode) {
+      state.me = localRoomIdentity(); state.authed = true; state.connectedOnce = true; state.wsOpen = true;
+      connectLocal();
+    }
+    try { history.replaceState(null, '', 'game.html'); } catch (e) {}
+    renderLobby();
   }
 
   function showBanner(html) { var el = $('#game-offline'); if (!el) return; el.hidden = false; el.innerHTML = html; }
@@ -144,6 +330,7 @@
       case 'hello': state.rooms = msg.rooms || []; renderLobby(); break;
       case 'auth_ok':
         state.authed = !!msg.user; state.me = msg.user || state.me;
+        if (state.p2p) state.wsOpen = true;
         if (msg.rooms) { state.rooms = msg.rooms; renderLobby(); }
         if (!state.authed) { showLoginRequired(); break; }
         if (state.room) { /* уже в комнате */ }
@@ -171,6 +358,17 @@
         toast(msg.message || 'Ошибка'); if (!state.room) { var m = $('#join-code-msg'); if (m) m.textContent = msg.message || ''; var cm = $('#create-room-msg'); if (cm) cm.textContent = msg.message || ''; }
         break;
       case 'room_list_update': state.rooms = msg.rooms || []; if (!state.room) renderLobby(); break;
+      case 'p2p_closed':
+        if (state.p2pRole) {
+          var wasGuest = state.p2pRole === 'guest';
+          var closeMsg = msg.message || 'Соединение P2P закрыто.';
+          leaveP2P();
+          state.p2pNote = closeMsg;
+          if (wasGuest) { state.p2pJoinMsg = closeMsg; state.p2pAnswer = ''; }
+          refreshP2PInvite();
+          toast(closeMsg);
+        }
+        break;
     }
   }
 
@@ -178,6 +376,7 @@
   function renderLobby() {
     if (state.room) return;
     lobby.hidden = false; roomView.hidden = true;
+    renderShare();
     var host = $('#room-list'); if (!host) return;
     if (!state.authed) {
       if (API.online() && (!state.me || state.me.guest)) { /* гость увидит кнопку входа выше */ }
@@ -226,6 +425,8 @@
     var meId = state.me && state.me.id;
     var myMember = room.members.filter(function (m) { return m.id === meId; })[0];
     var isGm = !!(myMember && myMember.role === 'gm');
+    var isP2P = !!(state.p2p && state.p2pRole);
+    var isP2PHost = isP2P && state.p2pRole === 'host';
     var turnItem = room.combat.filter(function (c) { return c.id === room.turn; })[0];
     var combatHtml = room.combat.length ? room.combat.map(function (c) {
       var pct = Math.round(c.hp / c.maxHp * 100);
@@ -253,8 +454,9 @@
     roomView.innerHTML =
       '<div class="cx-paper cx-room-title">' +
         '<div><h1>' + esc(room.name) + '</h1><p>' + esc(room.system || 'D&D 5e') + ' · мастер ' + esc(room.gmName) + ' · код приглашения <span class="cx-invite-code" id="invite-code">' + esc(room.inviteCode) + '</span> <button type="button" class="cx-mini-btn" id="copy-invite">копировать</button></p></div>' +
-        '<div class="cx-game-topbar"><span class="cx-pill ' + (state.wsOpen ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status" title="' + (state.localMode ? 'Локальный режим: комната синхронизируется между вкладками и окнами этого браузера' : 'Соединение с сервером игрового стола') + '">' + (state.localMode ? 'локальный стол' : (state.wsOpen ? 'на связи' : 'переподключение…')) + '</span><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
+        '<div class="cx-game-topbar"><span class="cx-pill ' + ((isP2P || state.wsOpen) ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status" title="' + (isP2P ? (isP2PHost ? 'P2P-стол: вы мастер, соединение прямое; пока страница открыта, игроки на связи. Друг подключается по ссылке-приглашению из лобби.' : 'P2P-стол: прямое соединение с мастером.') : (state.localMode ? 'Локальный режим: комната синхронизируется между вкладками и окнами этого браузера' : 'Соединение с сервером игрового стола')) + '">' + (isP2P ? (isP2PHost ? 'P2P · вы мастер' : 'P2P · на связи') : (state.localMode ? 'локальный стол' : (state.wsOpen ? 'на связи' : 'переподключение…'))) + '</span>' + (isP2PHost ? '<button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-room-invite">' + (state.p2pPanelOpen ? 'Скрыть приглашение' : 'Пригласить игрока (P2P)') + '</button>' : '') + '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
       '</div>' +
+      (isP2PHost && state.p2pPanelOpen ? p2pRoomPanelHtml() : '') +
       '<div class="cx-game-wrap" style="margin-top:14px">' +
         '<div class="cx-game-col">' +
           '<section class="cx-paper cx-game-card"><h3>Участники <span class="cx-pill">' + room.members.length + '</span></h3><ul class="cx-member-list">' + membersHtml + '</ul></section>' +
@@ -277,9 +479,24 @@
       '</div>';
 
     bindRoom(room, isGm);
+    updateP2PFields();
   }
 
   function bindRoom(room, isGm) {
+    var p2pRoomBtn = $('#p2p-room-invite');
+    if (p2pRoomBtn) p2pRoomBtn.addEventListener('click', function () {
+      state.p2pPanelOpen = !state.p2pPanelOpen;
+      renderRoom();
+      if (state.p2pPanelOpen && state.p2p && state.p2pRole === 'host' && !state.p2pOffer) makeP2POffer();
+    });
+    var roomOfferCopy = $('#p2p-room-offer-copy');
+    if (roomOfferCopy) roomOfferCopy.addEventListener('click', function () { if (state.p2pOffer) copyText(state.p2pOffer.link, 'Ссылка-приглашение скопирована'); else toast('Приглашение ещё готовится…'); });
+    var roomOfferNew = $('#p2p-room-offer-new');
+    if (roomOfferNew) roomOfferNew.addEventListener('click', function () { if (state.p2p && state.p2pRole === 'host') makeP2POffer(); });
+    var roomConnect = $('#p2p-room-connect-btn');
+    if (roomConnect) roomConnect.addEventListener('click', p2pHostConnect);
+    var roomAnsIn = $('#p2p-room-answer-in');
+    if (roomAnsIn) roomAnsIn.addEventListener('input', function () { state.p2pWait = roomAnsIn.value; });
     var code = $('#invite-code');
     var copy = $('#copy-invite');
     if (copy) copy.addEventListener('click', function () {
@@ -287,7 +504,13 @@
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('Код приглашения скопирован: ' + text); }, function () { toast('Код приглашения: ' + text); });
       else toast('Код приглашения: ' + text);
     });
-    $('#leave-room').addEventListener('click', function () { send({ type: 'leave_room' }); state.room = null; state.wantRoom = null; try { history.replaceState(null, '', 'game.html'); } catch (e) {} renderLobby(); });
+    $('#leave-room').addEventListener('click', function () {
+      send({ type: 'leave_room' });
+      state.room = null; state.wantRoom = null;
+      try { history.replaceState(null, '', 'game.html'); } catch (e) {}
+      if (state.p2pRole) { leaveP2P(); return; }
+      renderLobby();
+    });
     $$('[data-kick]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('Исключить игрока из комнаты?')) send({ type: 'kick', userId: b.getAttribute('data-kick') }); }); });
     $$('[data-cact]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -337,6 +560,11 @@
     bindLobby();
     var q = new URLSearchParams(location.search);
     var roomParam = q.get('room');
+    var p2pParam = q.get('p2p');
+    if (p2pParam) {
+      state.p2pInvite = p2pParam;
+      state.p2pJoinMsg = 'Вас приглашают за P2P-стол: нажмите «Присоединиться к P2P-столу».';
+    }
     var mode = 'local';
     try { mode = await API.mode(); } catch (e) {}
     state.localMode = (mode === 'local');
@@ -349,6 +577,13 @@
     if (roomParam) state.wantRoom = roomParam;
     await loadHeroes();
     connect();
+    if (p2pParam) {
+      setTimeout(function () {
+        var card = $('#p2p-title'); if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var btn = $('#p2p-join-btn'); if (btn) btn.focus();
+        toast('Вас приглашают за P2P-стол — нажмите «Присоединиться к P2P-столу».');
+      }, 350);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
