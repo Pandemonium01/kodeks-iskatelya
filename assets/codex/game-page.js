@@ -682,7 +682,35 @@
 
   function actionCatalogData() {
     var c = window.CX_ACTIONS_CATALOG || {};
-    return { spells: Array.isArray(c.spells) ? c.spells : [], skills: Array.isArray(c.skills) ? c.skills : [] };
+    var spells = Array.isArray(c.spells) ? c.spells.slice() : [];
+    var extra = (window.CX_SUBCLASS_SPELLS && window.CX_SUBCLASS_SPELLS.extraSpells) || [];
+    if (extra.length) {
+      var have = {};
+      spells.forEach(function (sp) { have[String(sp && sp.n || '').toLowerCase()] = 1; });
+      extra.forEach(function (sp) {
+        var nm = String(sp && sp.n || '').trim(); if (!nm) return;
+        var k = nm.toLowerCase(); if (have[k]) return; have[k] = 1;
+        spells.push({ n: nm, l: sp.l == null ? '' : +sp.l, s: sp.school || '' });
+      });
+    }
+    return { spells: spells, skills: Array.isArray(c.skills) ? c.skills : [] };
+  }
+  function subclassGroupsForHero(h) {
+    var data = (window.CX_SUBCLASS_SPELLS && window.CX_SUBCLASS_SPELLS.subclasses) || {};
+    if (!h) return { key: '', groups: [] };
+    var raw = String(h.cls || '');
+    var m = /^(.+?),\s*(.+)$/.exec(raw);
+    if (m) {
+      var k = m[1].trim() + '|' + m[2].trim();
+      if (data[k]) return { key: k, groups: data[k] };
+      var found = Object.keys(data).filter(function (key) { return key.indexOf(k) === 0; })[0];
+      if (found) return { key: found, groups: data[found] };
+    }
+    if (h.subclass) {
+      var k2 = String(h.cls || '') + '|' + String(h.subclass);
+      if (data[k2]) return { key: k2, groups: data[k2] };
+    }
+    return { key: '', groups: [] };
   }
   function catalogResultsHtml(source, query) {
     var R = window.CXRules;
@@ -896,6 +924,17 @@
         var aInv = (room.inventories && Array.isArray(room.inventories[actHero.heroId])) ? room.inventories[actHero.heroId].slice().sort(function (a, b) { return (a.slot || 0) - (b.slot || 0); }) : [];
         var aSkills = Array.isArray(aHero.skills) ? aHero.skills : R0.splitList(aHero.skills || '');
         var aSpells = Array.isArray(aHero.spells) ? aHero.spells : R0.splitList(aHero.spells || '');
+        var heroSubInfo = subclassGroupsForHero(aHero);
+        var heroSpellSet = {}; aSpells.forEach(function (n) { heroSpellSet[String(n || '').toLowerCase()] = 1; });
+        var subMissing = [];
+        (heroSubInfo.groups || []).forEach(function (g) {
+          (g.s || []).forEach(function (sp) {
+            var nm = String(sp && sp.n || '').trim(); if (!nm) return;
+            var k = nm.toLowerCase(); if (heroSpellSet[k]) return;
+            heroSpellSet[k] = 1;
+            subMissing.push({ n: nm, meta: (g.t ? g.t + ' · ' : '') + (sp.l === 0 ? 'заговор' : (sp.l != null ? sp.l + ' ур.' : 'классовое')) });
+          });
+        });
         var aPass = R0.heroPassives(room, actHero.heroId);
         var ac = state.actionCatalog || (state.actionCatalog = { source: 'spell', query: '' });
         var noTarget = !actMonster;
@@ -915,6 +954,12 @@
           var spf = R0.spellProfile(aHero, spn);
           return '<li class="cx-action-row"><div class="cx-action-info"><strong>' + esc(spn) + '</strong> <small>' + esc(spf.summary) + '</small></div><button type="button" class="cx-btn cx-btn-primary cx-btn-sm cx-action-btn" data-hero-action="spell" data-hname="' + esc(spn) + '"' + ((spf.heal || !noTarget) ? '' : ' disabled') + '>' + (spf.heal ? 'Лечить' : 'Сотворить') + '</button></li>';
         }).join('') : '<li class="cx-empty" style="padding:10px">Заклинания не указаны (их можно задать в конструкторе героя или в форме «свой герой вручную»).</li>';
+        var subSpellRows = subMissing.length ? subMissing.map(function (sp) {
+          var spf = R0.spellProfile(aHero, sp.n);
+          var sDisabled = !spf.heal && noTarget;
+          return '<li class="cx-action-row"><div class="cx-action-info"><strong>' + esc(sp.n) + '</strong> <small>' + esc(sp.meta + ' · ' + spf.summary) + '</small></div><button type="button" class="cx-btn cx-btn-primary cx-btn-sm cx-action-btn" data-subclass-cast="' + esc(sp.n) + '"' + (sDisabled ? ' disabled' : '') + '>' + (spf.heal ? 'Лечить' : 'Сотворить') + '</button></li>';
+        }).join('') : '';
+        var subSpellsHtml = subMissing.length ? '<div class="cx-action-group" id="subclass-spells-action"><h4 class="cx-mini-title">Заклинания подкласса <span class="cx-hint" style="font-weight:600">(' + subMissing.length + ' — доступны через каталог, даже если не добавлены в список героя)</span></h4><details class="cx-details"' + (subMissing.length <= 12 ? ' open' : '') + '><summary>Показать заклинания подкласса</summary><ul class="cx-action-list">' + subSpellRows + '</ul></details></div>' : '';
         actionCardHtml = '<section class="cx-paper cx-game-card" id="hero-actions-card"><h3>Действия героя <span class="cx-pill">d20 · урон</span></h3>' +
           '<div class="cx-action-selects"><label class="cx-field"><span>Герой</span><select id="action-hero">' + actHeroOpts + '</select></label><label class="cx-field"><span>Враг (монстр)</span><select id="action-target"' + (noTarget ? ' disabled' : '') + '>' + actTargetOpts + '</select></label></div>' +
           '<div class="cx-passive-chips"><span class="cx-pill">Блок урона: ' + (aPass.block || 0) + '</span><span class="cx-pill">Атака (аксессуары): ' + (aPass.atk ? '+' : '') + (aPass.atk || 0) + '</span><span class="cx-pill">Урон (аксессуары): ' + (aPass.dmg ? '+' : '') + (aPass.dmg || 0) + '</span><span class="cx-pill">HP ' + actHero.hp + ' / ' + actHero.maxHp + '</span></div>' +
@@ -922,6 +967,7 @@
           '<div class="cx-action-group"><h4 class="cx-mini-title">Предметы <span class="cx-hint" style="font-weight:600">(пассивные бонусы и активные действия)</span></h4><ul class="cx-action-list">' + itemRows + '</ul></div>' +
           '<div class="cx-action-group"><h4 class="cx-mini-title">Навыки</h4><ul class="cx-action-list">' + skillRows + '</ul></div>' +
           '<div class="cx-action-group"><h4 class="cx-mini-title">Заклинания</h4><ul class="cx-action-list">' + spellRows + '</ul></div>' +
+          subSpellsHtml +
           '<div class="cx-action-group" id="action-catalog"><h4 class="cx-mini-title">Полный каталог <span class="cx-hint" style="font-weight:600">(все заклинания, навыки и оружие с сайтов)</span></h4>' +
             '<div class="cx-action-selects"><label class="cx-field"><span>Раздел</span><select id="catalog-source"><option value="spell"' + (ac.source === 'spell' ? ' selected' : '') + '>Заклинания (' + actionCatalogData().spells.length.toLocaleString('ru-RU') + ')</option><option value="skill"' + (ac.source === 'skill' ? ' selected' : '') + '>Навыки (' + actionCatalogData().skills.length + ')</option><option value="item"' + (ac.source === 'item' ? ' selected' : '') + '>Оружие и активные предметы</option></select></label>' +
             '<label class="cx-field"><span>Поиск по каталогу</span><input type="search" id="catalog-search" placeholder="Например: огненный шар, меч, атлетика…" value="' + esc(ac.query || '') + '"></label></div>' +
@@ -1020,6 +1066,14 @@
         var payload = { type: 'hero_action', attacker: state.actionHeroId, source: src };
         if (state.actionTargetId) payload.target = state.actionTargetId;
         if (src === 'item') payload.itemId = b.getAttribute('data-hitem'); else payload.name = b.getAttribute('data-hname');
+        send(payload);
+        toast('Кости брошены — результат в журнале.');
+      });
+    });
+    $$('[data-subclass-cast]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var payload = { type: 'hero_action', attacker: state.actionHeroId, source: 'spell', name: b.getAttribute('data-subclass-cast'), catalog: true };
+        if (state.actionTargetId) payload.target = state.actionTargetId;
         send(payload);
         toast('Кости брошены — результат в журнале.');
       });

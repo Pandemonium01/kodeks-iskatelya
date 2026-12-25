@@ -7,6 +7,7 @@
   var AB_LABEL = { str: 'Сила', dex: 'Ловкость', con: 'Телосложение', int: 'Интеллект', wis: 'Мудрость', cha: 'Харизма' };
   var AB_GEN = { str: 'Силы', dex: 'Ловкости', con: 'Телосложения', int: 'Интеллекта', wis: 'Мудрости', cha: 'Харизмы' };
   var B = window.CODEX_BUILDER || { races: [], classes: [], skills: [], spells: [], items: [] };
+  var SUBCLASS_SPELLS = (window.CX_SUBCLASS_SPELLS && window.CX_SUBCLASS_SPELLS.subclasses) || {};
   var GUEST_KEY = 'codex_guest_heroes_v1';
   var LIMIT = { skills: 600, spells: 2000, items: 1500 };
   var LIMIT_LABEL = { skills: 'навыков', spells: 'заклинаний', items: 'снаряжения' };
@@ -31,6 +32,18 @@
       var key = nm.toLowerCase(); if (have[key]) return;
       have[key] = true;
       state.items.push({ name: nm, en: '', type: it.t || 'Снаряжение', rarity: it.r || 'обычный', src: it.s || '', hb: !!it.hb, pack: false, desc: it.d || '' });
+    });
+  })();
+  (function mergeSubclassExtraSpells() {
+    var extra = (window.CX_SUBCLASS_SPELLS && window.CX_SUBCLASS_SPELLS.extraSpells) || [];
+    if (!extra.length) return;
+    var have = {};
+    state.spells.forEach(function (sp) { have[String(sp.name || '').toLowerCase()] = true; });
+    extra.forEach(function (sp) {
+      var nm = String(sp && sp.n || '').trim(); if (!nm) return;
+      var key = nm.toLowerCase(); if (have[key]) return;
+      have[key] = true;
+      state.spells.push({ name: nm, en: sp.e || '', level: sp.l == null ? null : +sp.l, school: sp.school || '', classes: [], src: sp.hb ? 'HB' : 'dnd.su', hb: !!sp.hb, pack: false, subExtra: true, desc: sp.desc || '' });
     });
   })();
 
@@ -59,6 +72,29 @@
     var v = form.elements.subclass ? form.elements.subclass.value : '';
     if (!v) return null;
     return subs.filter(function (x) { return x.name === v; })[0] || null;
+  }
+  function subclassKeyNow() {
+    var c = classAt(form.elements.cls), sub = classSubAt();
+    return (c && c.name && sub && sub.name) ? (c.name + '|' + sub.name) : '';
+  }
+  function subclassGroupsNow() {
+    var k = subclassKeyNow();
+    return (k && SUBCLASS_SPELLS[k]) ? SUBCLASS_SPELLS[k] : [];
+  }
+  function subclassSpellSetNow() {
+    var set = {}, groups = subclassGroupsNow();
+    groups.forEach(function (g) { (g.s || []).forEach(function (sp) { if (sp && sp.n) set[String(sp.n).toLowerCase()] = true; }); });
+    return set;
+  }
+  function isSubclassSpell(sp) {
+    if (!sp || !sp.name) return false;
+    return !!subclassSpellSetNow()[String(sp.name).toLowerCase()];
+  }
+  function subSpellMeta(sp) {
+    var bits = [];
+    if (sp.l === 0) bits.push('заговор'); else if (sp.l != null) bits.push(sp.l + ' ур.');
+    if (sp.u != null && (sp.l == null || +sp.u !== +sp.l)) bits.push('с ' + sp.u + '-го ур. класса');
+    return bits.join(' · ') || 'уровень не указан';
   }
   function totalBonus() {
     var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, r = raceAt(), s = subAt();
@@ -118,8 +154,9 @@
     return sp.classes.indexOf(key) >= 0;
   }
   function selectedSpellStats(lim) {
-    var cant = 0, lvl = 0, over = 0;
+    var cant = 0, lvl = 0, over = 0, subSet = subclassSpellSetNow();
     state.sel.spells.forEach(function (n) {
+      if (subSet[String(n || '').toLowerCase()]) return;
       var sp = state.spellMap[n]; if (!sp) return;
       if (sp.level === 0) cant++; else { lvl++; if (lim && sp.level > lim.maxLevel) over++; }
     });
@@ -131,6 +168,7 @@
     return lim.half ? 'подготовка = модификатор ' + gen + ' + половина уровня (мин. 1)' : 'подготовка = модификатор ' + gen + ' + уровень (мин. 1)';
   }
   function canAddSpell(sp, lim, st) {
+    if (isSubclassSpell(sp)) return { ok: true };
     lim = lim || spellLimitsNow();
     if (!lim) return { ok: true };
     if (lim.kind === 'none') return { ok: false, msg: 'Базовый класс не владеет заклинаниями по правилам. Заклинания подкласса или расы запишите в поле «Другие заклинания и особенности».' };
@@ -160,7 +198,7 @@
     var host = $('#sp-limit'); if (!host) return;
     var lim = spellLimitsNow(), cls = classAt(form.elements.cls) || {};
     if (!lim) { host.innerHTML = 'Для класса «' + esc(cls.name || '') + '» нет таблицы заклинаний в кодексе — лимит по количеству не применяется, сверьтесь с описанием класса.'; return; }
-    if (lim.kind === 'none') { host.innerHTML = '<strong>Заклинания:</strong> базовый класс не владеет заклинаниями по правилам — заклинания подкласса или расы пишите в поле «Другие заклинания и особенности».'; return; }
+    if (lim.kind === 'none') { host.innerHTML = '<strong>Заклинания:</strong> базовый класс не владеет заклинаниями по правилам — заклинания подкласса доступны в блоке «Заклинания подкласса» ниже (не входят в лимит), расовые и прочие особенности запишите в поле «Другие заклинания и особенности».'; return; }
     var st = selectedSpellStats(lim);
     var over = st.cantrips > lim.cantrips || st.leveled > lim.leveled || st.overLevel > 0;
     host.innerHTML = 'Заговоры: <strong' + (st.cantrips > lim.cantrips ? ' class="cx-over"' : '') + '>' + st.cantrips + ' из ' + lim.cantrips + '</strong> · Заклинания: <strong' + (st.leveled > lim.leveled ? ' class="cx-over"' : '') + '>' + st.leveled + ' из ' + lim.leveled + '</strong> · макс. уровень: ' + lim.maxLevel +
@@ -284,6 +322,7 @@
       html += '<p class="cx-hint" style="margin:8px 0 0">У этого класса нет подклассов в кодексе (для самодельных классов подкласс можно описать в «Других заклинаниях и особенностях»).</p>';
     }
     host.innerHTML = html;
+    renderSubclassSpells();
   }
 
   /* ---------- Навыки ---------- */
@@ -346,10 +385,12 @@
     var q = state.sp.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     var lim = state.sp.only ? spellLimitsNow() : null;
     var key = state.sp.only ? currentClassSpellKey() : null;
+    var subSet = subclassSpellSetNow();
     return state.spells.filter(function (s) {
       if (state.sp.lvl !== '' && String(s.level) !== state.sp.lvl) return false;
-      if (state.sp.cls && (s.classes || []).indexOf(state.sp.cls) < 0) return false;
-      if (state.sp.only && lim) {
+      var isSub = !!subSet[String(s.name || '').toLowerCase()];
+      if (state.sp.cls && (s.classes || []).indexOf(state.sp.cls) < 0 && !isSub) return false;
+      if (state.sp.only && lim && !isSub) {
         if (lim.kind === 'none') return false;
         if (s.level === 0) { if (lim.cantrips <= 0) return false; }
         else if (lim.maxLevel <= 0 || s.level > lim.maxLevel) return false;
@@ -363,24 +404,26 @@
     var host = $('#sp-results'); if (!host) return;
     var list = filteredSpells(), shown = list.slice(0, 80), countEl = $('#sp-count');
     var lim = spellLimitsNow(), st = selectedSpellStats(lim), key = currentClassSpellKey();
+    var subSet = subclassSpellSetNow();
     var headerNote = '';
     if (state.sp.only && lim) {
-      if (lim.kind === 'none') headerNote = 'Класс не владеет заклинаниями — снимите галочку «Только доступные», чтобы увидеть все заклинания (их можно записать в «Другие заклинания и особенности»).';
-      else if (lim.maxLevel <= 0 && lim.cantrips <= 0) headerNote = 'На ' + lim.level + ' ур. у класса ещё нет доступных заклинаний по таблице — они появятся на следующих уровнях (заклинания подкласса/расы пишите в «Другие заклинания и особенности»).';
+      if (lim.kind === 'none') headerNote = 'Класс не владеет заклинаниями — показаны заклинания подкласса (если они есть) или снимите галочку «Только доступные», чтобы увидеть все заклинания.';
+      else if (lim.maxLevel <= 0 && lim.cantrips <= 0) headerNote = 'На ' + lim.level + ' ур. у класса ещё нет доступных заклинаний по таблице — заклинания подкласса доступны в блоке «Заклинания подкласса» ниже.';
       else headerNote = 'Доступно на ' + lim.level + ' ур.: заговоры — ' + lim.cantrips + ', заклинания до ' + lim.maxLevel + '-го ур. — ' + lim.leveled + ' шт.';
     }
     if (countEl) countEl.textContent = (headerNote ? headerNote + ' · ' : '') + (list.length > shown.length ? 'Показано ' + shown.length + ' из ' + list.length + ' — уточните запрос или фильтры' : 'Найдено: ' + list.length);
     if (!list.length) {
-      host.innerHTML = '<p class="cx-hint" style="margin:0;padding:8px">' + (state.sp.only && lim && lim.kind === 'none' ? 'Базовый класс не владеет заклинаниями — доступных заклинаний нет.' : 'Ничего не найдено — измените запрос или фильтры' + (state.sp.only ? ' или снимите галочку «Только доступные».' : '.')) + '</p>';
+      host.innerHTML = '<p class="cx-hint" style="margin:0;padding:8px">' + (state.sp.only && lim && lim.kind === 'none' ? 'Базовый класс не владеет заклинаниями — доступных заклинаний нет (заклинания подкласса выбираются в отдельном блоке ниже).' : 'Ничего не найдено — измените запрос или фильтры' + (state.sp.only ? ' или снимите галочку «Только доступные».' : '.')) + '</p>';
       return;
     }
     host.innerHTML = shown.map(function (sp) {
+      var isSub = !!subSet[String(sp.name || '').toLowerCase()];
       var on = state.sel.spells.indexOf(sp.name) >= 0;
-      var chk = on ? { ok: true } : canAddSpell(sp, lim, st);
-      var outOfList = key && !spellInClassList(sp, key);
+      var chk = on ? { ok: true } : (isSub ? { ok: true } : canAddSpell(sp, lim, st));
+      var outOfList = !isSub && key && !spellInClassList(sp, key);
       var act = on ? '✓ Выбрано' : (chk.ok ? '+ Добавить' : 'недоступно');
       return '<button type="button" class="cx-pick-row' + (on ? ' is-picked' : '') + (!on && !chk.ok ? ' is-locked' : '') + '" data-sp="' + esc(sp.name) + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(on ? 'Убрать из выбранных' : (chk.ok ? 'Добавить в список' : chk.msg)) + '">' +
-        '<span class="cx-pick-main"><strong>' + esc(sp.name) + (sp.en ? ' <span class="cx-pick-en">' + esc(sp.en) + '</span>' : '') + (outOfList ? ' <span class="cx-pill cx-pill-hb">вне списка класса</span>' : '') + '</strong>' +
+        '<span class="cx-pick-main"><strong>' + esc(sp.name) + (sp.en ? ' <span class="cx-pick-en">' + esc(sp.en) + '</span>' : '') + (isSub ? ' <span class="cx-pill cx-pill-teal">подкласс</span>' : '') + (outOfList ? ' <span class="cx-pill cx-pill-hb">вне списка класса</span>' : '') + '</strong>' +
         '<small>' + esc(spellMeta(sp)) + (sp.hb ? ' · Homebrew' : (sp.pack ? ' · Кастом' : (sp.custom ? ' · Своя запись' : ''))) + '</small>' +
         (sp.desc ? '<em>' + esc(sp.desc) + '</em>' : '') + '</span>' +
         '<span class="cx-pick-act">' + act + '</span></button>';
@@ -399,10 +442,41 @@
       var sp = state.spellMap[name], chk = sp ? canAddSpell(sp) : { ok: true };
       if (!chk.ok) { toast(chk.msg); updateSpellLimit(); return; }
       var key = currentClassSpellKey(), cls = classAt(form.elements.cls);
-      if (sp && key && !spellInClassList(sp, key)) toast('Заклинание вне списка класса «' + (cls ? cls.name : '') + '»: по правилам его даёт подкласс, раса или другая особенность.');
+      if (sp && key && !spellInClassList(sp, key) && !isSubclassSpell(sp)) toast('Заклинание вне списка класса «' + (cls ? cls.name : '') + '»: по правилам его даёт подкласс, раса или другая особенность.');
       state.sel.spells.push(name);
     }
-    renderSpellResults(); renderSpellSelected(); renderPreview();
+    renderSpellResults(); renderSpellSelected(); renderPreview(); renderSubclassSpells();
+  }
+  function subGroupChips(g) {
+    return (g.s || []).map(function (sp) {
+      var on = state.sel.spells.indexOf(sp.n) >= 0;
+      var title = (on ? 'Убрать из выбранных' : 'Добавить в выбранные') + (sp.e ? ' · ' + sp.e : '') + ' · ' + subSpellMeta(sp);
+      return '<button type="button" class="cx-chip cx-subspell-chip' + (on ? ' is-picked' : '') + '" data-sub-spell="' + esc(sp.n) + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(title) + '">' + esc(sp.n) + ' <small>' + esc(subSpellMeta(sp)) + '</small>' + (on ? ' ×' : '') + '</button>';
+    }).join(' ');
+  }
+  function renderSubclassSpells() {
+    var host = $('#subclass-spells'); if (!host) return;
+    var sub = classSubAt();
+    if (!sub) { host.innerHTML = ''; return; }
+    var groups = subclassGroupsNow();
+    if (!groups.length) {
+      host.innerHTML = '<p class="cx-hint" style="margin:4px 0 0">У подкласса «' + esc(sub.name) + '» нет отдельных заклинаний в кодексе — доступны общие заклинания класса.</p>';
+      return;
+    }
+    var lv = Math.max(1, Math.min(20, parseInt(form.elements.level.value, 10) || 1));
+    var total = 0, chosen = 0;
+    groups.forEach(function (g) { (g.s || []).forEach(function (sp) { total++; if (state.sel.spells.indexOf(sp.n) >= 0) chosen++; }); });
+    var html = '<div class="cx-subspell-head"><strong>Заклинания подкласса «' + esc(sub.name) + '»</strong> <span class="cx-pill cx-pill-teal">' + total + '</span> <span class="cx-hint">выбрано ' + chosen + ' · не входят в лимит класса</span></div>';
+    if (lv < (sub.lvl || 1)) html += '<p class="cx-hint" style="margin:2px 0 4px">Подкласс откроется на ' + sub.lvl + '-м уровне; заклинания можно выбрать заранее.</p>';
+    if (groups.length === 1) {
+      var g = groups[0];
+      html += '<div class="cx-subspell-group"><div class="cx-subspell-group-head"><span class="cx-hint">' + esc(g.t || (g.k === 'feature' ? 'Из умений подкласса' : 'Список подкласса')) + '</span> <button type="button" class="cx-mini-btn" data-sub-group="0">Добавить все</button></div><div class="cx-chips">' + subGroupChips(g) + '</div></div>';
+    } else {
+      groups.forEach(function (g, idx) {
+        html += '<details class="cx-details cx-subspell-group"' + (idx === 0 ? ' open' : '') + '><summary>' + esc(g.t || (g.k === 'feature' ? 'Из умений подкласса' : 'Вариант ' + (idx + 1))) + ' <span class="cx-hint">(' + (g.s || []).length + ')</span></summary><div class="cx-subspell-group-body"><p style="margin:4px 0"><button type="button" class="cx-mini-btn" data-sub-group="' + idx + '">Добавить всю группу</button></p><div class="cx-chips">' + subGroupChips(g) + '</div></div></details>';
+      });
+    }
+    host.innerHTML = html;
   }
 
   /* ---------- Снаряжение: фильтры и список ---------- */
@@ -494,7 +568,7 @@
     var host = $('#hero-sheet');
     updateSkillLimit(); updateSpellLimit();
     var limSig = spellLimitsNow();
-    var sig = [d.cls.name, d.level, limSig ? limSig.kind + ':' + limSig.maxLevel + ':' + limSig.cantrips + ':' + limSig.leveled : 'free', currentClassSpellKey() || '', state.sp.q, state.sp.cls, state.sp.lvl, state.sp.only ? 1 : 0].join('|');
+    var sig = [d.cls.name, d.subclass ? d.subclass.name : '', d.level, limSig ? limSig.kind + ':' + limSig.maxLevel + ':' + limSig.cantrips + ':' + limSig.leveled : 'free', currentClassSpellKey() || '', state.sp.q, state.sp.cls, state.sp.lvl, state.sp.only ? 1 : 0].join('|');
     if (sig !== state._spSig) { state._spSig = sig; renderSpellResults(); }
     var raceLine = esc(d.race.name) + (d.sub ? ' (' + esc(d.sub.name) + ')' : '');
     var bonParts = AB.filter(function (a) { return d.bonus[a[0]]; }).map(function (a) { return a[2] + ' ' + d.base[a[0]] + '+' + d.bonus[a[0]] + '=' + d.abilities[a[0]]; });
@@ -518,6 +592,9 @@
         var stS = selectedSpellStats(limS);
         lines.push('<p class="cx-hint">Лимит по правилам класса (ур. ' + limS.level + '): заговоры ' + stS.cantrips + '/' + limS.cantrips + ' · заклинания ' + stS.leveled + '/' + limS.leveled + ' · макс. уровень ' + limS.maxLevel + '</p>');
       }
+      var subSetS = subclassSpellSetNow(), subChosen = 0;
+      state.sel.spells.forEach(function (n) { if (subSetS[String(n || '').toLowerCase()]) subChosen++; });
+      if (subChosen) lines.push('<p class="cx-hint">Заклинаний подкласса выбрано: ' + subChosen + ' (не входят в лимит класса).</p>');
       spellsHtml = '<div class="cx-sheet-block"><h3>Заклинания и особенности</h3>' + lines.join('') + '</div>';
     }
     var itemsHtml = '';
@@ -799,9 +876,17 @@
     $('#sp-results').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-sp]') : null; if (b) toggleSpell(b.getAttribute('data-sp')); });
     $('#sp-selected').addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-sp-remove],[data-sp-clear]') : null; if (!b) return;
-      if (b.hasAttribute('data-sp-clear')) { state.sel.spells = []; renderSpellResults(); renderSpellSelected(); renderPreview(); return; }
+      if (b.hasAttribute('data-sp-clear')) { state.sel.spells = []; renderSpellResults(); renderSpellSelected(); renderPreview(); renderSubclassSpells(); return; }
       var i = state.sel.spells.indexOf(b.getAttribute('data-sp-remove')); if (i >= 0) state.sel.spells.splice(i, 1);
-      renderSpellResults(); renderSpellSelected(); renderPreview();
+      renderSpellResults(); renderSpellSelected(); renderPreview(); renderSubclassSpells();
+    });
+    var subSpellsHost = $('#subclass-spells');
+    if (subSpellsHost) subSpellsHost.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-sub-spell],[data-sub-group]') : null; if (!b) return;
+      if (b.hasAttribute('data-sub-spell')) { toggleSpell(b.getAttribute('data-sub-spell')); return; }
+      var groups = subclassGroupsNow(), g = groups[parseInt(b.getAttribute('data-sub-group'), 10)]; if (!g) return;
+      (g.s || []).forEach(function (sp) { if (state.sel.spells.indexOf(sp.n) < 0) state.sel.spells.push(sp.n); });
+      renderSpellResults(); renderSpellSelected(); renderPreview(); renderSubclassSpells();
     });
     // Фильтры снаряжения
     var itTimer;

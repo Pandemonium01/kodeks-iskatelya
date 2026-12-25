@@ -859,3 +859,13 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 @media (max-width: 420px) { .cx-action-row { flex-wrap: wrap; } .cx-action-btn { width: 100%; } }
 
 #catalog-results .cx-pick-row { padding: 6px 8px; }
+
+/* Заклинания подкласса в конструкторе героя */
+.cx-subspell-block { margin: 8px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 250, 240, 0.66); }
+.cx-subspell-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 0.9rem; }
+.cx-subspell-group { margin-top: 6px; }
+.cx-subspell-group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
+.cx-subspell-group-body { padding: 4px 0 2px 4px; }
+.cx-subspell-chip { text-align: left; border-radius: 10px; padding: 5px 10px; }
+.cx-subspell-chip small { opacity: 0.75; font-weight: 600; }
+.cx-subspell-chip[aria-pressed="true"] { background: #2a1c12; color: #ffe7bb; border-color: #2a1c12; }
