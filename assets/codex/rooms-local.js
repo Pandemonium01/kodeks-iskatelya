@@ -55,7 +55,7 @@
       isOpen: !!r.isOpen, inviteCode: r.inviteCode, local: true,
       members: r.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!on[m.id] }; }),
       log: (r.log || []).slice(-80), turn: r.turn || null, round: r.round || 0, combat: r.combat || [],
-      notes: r.notes || '', updatedAt: r.updatedAt || now()
+      notes: r.notes || '', inventories: r.inventories || {}, updatedAt: r.updatedAt || now()
     };
   }
   function addLog(room, kind, text, by) {
@@ -83,6 +83,21 @@
       if (r && r.inviteCode && String(r.inviteCode).toUpperCase() === up) return r;
     }
     return null;
+  }
+  function rollLoot() {
+    var L = window.CXLoot;
+    if (L && typeof L.roll === 'function') return L.roll();
+    return { name: 'Зелье лечения', rarity: 'обычный', desc: '' };
+  }
+  function grantLoot(room, memberId, enemyName) {
+    if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
+    var list = Array.isArray(room.inventories[memberId]) ? room.inventories[memberId] : [];
+    var drop = rollLoot();
+    var item = { id: uid('it'), name: drop.name, rarity: drop.rarity, desc: drop.desc || '', from: cleanText(enemyName, 60), t: now() };
+    list.push(item);
+    if (list.length > 100) list.splice(0, list.length - 100);
+    room.inventories[memberId] = list;
+    return item;
   }
   function rollDiceExpr(expr) {
     var s = String(expr || '').toLowerCase().replace(/\s+/g, '');
@@ -182,7 +197,7 @@
               id: id, name: cleanRoomName(msg.name), system: cleanText(msg.system || 'D&D 5e', 20), gmId: me.id, gmName: me.name,
               isOpen: msg.isOpen !== false, inviteCode: invite,
               members: [{ id: me.id, name: me.name, role: 'gm' }],
-              log: [], turn: null, round: 0, combat: [], notes: '', presence: {},
+              log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, presence: {},
               createdAt: now(), updatedAt: now()
             };
             room.presence[clientId] = { userId: me.id, ts: now() };
@@ -248,8 +263,14 @@
               var c = (room3.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!c) break;
               var amount = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
               if (msg.type === 'combat_damage') {
+                var wasAlive = c.hp > 0;
                 c.hp = Math.max(0, c.hp - amount);
                 addLog(room3, 'combat', me.name + ': ' + c.name + ' получает ' + amount + ' урона (осталось HP ' + c.hp + ').', me.name);
+                if (wasAlive && c.hp === 0 && !c.looted) {
+                  c.looted = true;
+                  var dropItem = grantLoot(room3, me.id, c.name);
+                  if (dropItem) addLog(room3, 'loot', me.name + ' добивает ' + c.name + ' и получает добычу: ' + dropItem.name + ' (' + dropItem.rarity + ').', me.name);
+                }
               } else {
                 c.hp = Math.min(c.maxHp, c.hp + amount);
                 addLog(room3, 'combat', me.name + ' лечит ' + c.name + ' на ' + amount + ' HP (сейчас ' + c.hp + ').', me.name);
@@ -272,6 +293,14 @@
             } else if (msg.type === 'combat_reset') {
               room3.combat = []; room3.turn = null; room3.round = 0;
               addLog(room3, 'system', me.name + ' завершает бой.', me.name);
+            } else if (msg.type === 'inventory_drop') {
+              if (!room3.inventories || typeof room3.inventories !== 'object') room3.inventories = {};
+              var invBefore = Array.isArray(room3.inventories[me.id]) ? room3.inventories[me.id] : [];
+              var invAfter = invBefore.filter(function (x) { return x.id !== msg.id; });
+              if (invAfter.length !== invBefore.length) {
+                room3.inventories[me.id] = invAfter;
+                addLog(room3, 'system', me.name + ' выбрасывает предмет из инвентаря.', me.name);
+              }
             } else if (msg.type === 'notes') {
               room3.notes = String(msg.notes || '').slice(0, 4000);
               addLog(room3, 'system', me.name + ' обновляет заметки мастера.', me.name);

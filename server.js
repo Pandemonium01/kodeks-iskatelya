@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
+const CXLoot = require(path.join(__dirname, 'assets', 'codex', 'loot.js'));
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 3000);
@@ -236,8 +237,20 @@ function roomState(room, user) {
   return {
     id: room.id, name: room.name, system: room.system, gmId: room.gmId || null, gmName: room.gmName || 'Мастер',
     isOpen: !!room.isOpen, inviteCode: room.inviteCode, members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: m.online }; }),
-    log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', updatedAt: room.updatedAt
+    log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', inventories: room.inventories || {}, updatedAt: room.updatedAt
   };
+}
+
+// Добыча за убийство: предмет из набора CXLoot падает в инвентарь добившего.
+function grantLoot(room, memberId, enemyName) {
+  if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
+  var list = Array.isArray(room.inventories[memberId]) ? room.inventories[memberId] : [];
+  var drop = CXLoot.roll();
+  var item = { id: uid('it'), name: drop.name, rarity: drop.rarity, desc: drop.desc || '', from: cleanText(enemyName, 60), t: now() };
+  list.push(item);
+  if (list.length > 100) list.splice(0, list.length - 100);
+  room.inventories[memberId] = list;
+  return item;
 }
 
 function addLog(room, kind, text, by) {
@@ -287,7 +300,7 @@ function handleWs(conn, msg) {
         id: id, name: cleanRoomName(msg.name), system: cleanText(msg.system || 'D&D 5e', 20), gmId: conn.user.id, gmName: conn.user.name,
         isOpen: msg.isOpen !== false, inviteCode: crypto.randomBytes(3).toString('hex').toUpperCase(),
         members: [{ id: conn.user.id, name: conn.user.name, role: 'gm', online: false }],
-        log: [], turn: null, round: 0, combat: [], notes: '', createdAt: now(), updatedAt: now()
+        log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, createdAt: now(), updatedAt: now()
       };
       rooms.set(id, room);
       joinRoom(conn, id);
@@ -338,9 +351,27 @@ function handleWs(conn, msg) {
       const ctx = ensureRoomMember(conn, conn.roomId);
       const c = ctx.room.combat.find(function (x) { return x.id === msg.id; }); if (!c) return;
       const dmg = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
+      const wasAlive = c.hp > 0;
       c.hp = Math.max(0, c.hp - dmg);
       addLog(ctx.room, 'combat', conn.user.name + ': ' + c.name + ' получает ' + dmg + ' урона (осталось HP ' + c.hp + ').', conn.user.name);
+      if (wasAlive && c.hp === 0 && !c.looted) {
+        c.looted = true;
+        const drop = grantLoot(ctx.room, conn.user.id, c.name);
+        if (drop) addLog(ctx.room, 'loot', conn.user.name + ' добивает ' + c.name + ' и получает добычу: ' + drop.name + ' (' + drop.rarity + ').', conn.user.name);
+      }
       broadcastRoom(ctx.room.id);
+      break;
+    }
+    case 'inventory_drop': {
+      const ctx = ensureRoomMember(conn, conn.roomId);
+      if (!ctx.room.inventories || typeof ctx.room.inventories !== 'object') ctx.room.inventories = {};
+      const before = Array.isArray(ctx.room.inventories[conn.user.id]) ? ctx.room.inventories[conn.user.id] : [];
+      const after = before.filter(function (x) { return x.id !== msg.id; });
+      if (after.length !== before.length) {
+        ctx.room.inventories[conn.user.id] = after;
+        addLog(ctx.room, 'system', conn.user.name + ' выбрасывает предмет из инвентаря.', conn.user.name);
+        broadcastRoom(ctx.room.id);
+      }
       break;
     }
     case 'combat_heal': {

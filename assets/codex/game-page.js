@@ -450,6 +450,18 @@
     }).join('');
 
     var heroOpts = state.heroes.length ? state.heroes.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' · ' + esc(h.cls) + (h.subclass ? ' (' + esc(h.subclass) + ')' : '') + ' · ' + h.level + ' ур. (HP ' + h.hp + ', AC ' + h.ac + ')</option>'; }).join('') : '<option value="">Нет сохранённых героев</option>';
+    var myInv = (room.inventories && meId && Array.isArray(room.inventories[meId])) ? room.inventories[meId] : [];
+    function invRarityPill(r) {
+      if (r === 'легендарный' || r === 'артефакт') return 'cx-pill-gold';
+      if (r === 'очень редкий') return 'cx-pill-custom';
+      if (r === 'редкий') return 'cx-pill-teal';
+      return '';
+    }
+    var invHtml = myInv.length ? ('<ul class="cx-inventory-list">' + myInv.slice().reverse().map(function (it) {
+      return '<li class="cx-inv-item"><div><strong>' + esc(it.name) + '</strong> <span class="cx-pill ' + invRarityPill(it.rarity) + '">' + esc(it.rarity || 'предмет') + '</span>' +
+        (it.from ? '<small class="cx-hint">добыча: ' + esc(it.from) + '</small>' : '') + (it.desc ? '<small class="cx-hint">' + esc(it.desc) + '</small>' : '') +
+        '</div><button type="button" class="cx-mini-btn danger" data-inv-drop="' + esc(it.id) + '" title="Выбросить предмет">×</button></li>';
+    }).join('') + '</ul>') : '<p class="cx-hint" style="margin:0">Пока пусто. Добейте противника в бою — нанесите последний урон, когда его HP падает до 0, — и получите предмет.</p>';
 
     roomView.innerHTML =
       '<div class="cx-paper cx-room-title">' +
@@ -461,6 +473,7 @@
         '<div class="cx-game-col">' +
           '<section class="cx-paper cx-game-card"><h3>Участники <span class="cx-pill">' + room.members.length + '</span></h3><ul class="cx-member-list">' + membersHtml + '</ul></section>' +
           '<section class="cx-paper cx-game-card"><h3>Мой герой</h3><div class="cx-field"><span>Выберите из сохранённых</span><select id="hero-pick">' + heroOpts + '</select></div><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="add-my-hero" ' + (state.heroes.length ? '' : 'disabled') + '>Добавить в бой</button><a class="cx-btn cx-btn-ghost cx-btn-sm" href="characters.html">Создать героя</a></div><p class="cx-hint" style="margin:8px 0 0">Герой появится в списке инициативы с вашими HP. Инициативу можно бросить кнопкой «d20 иниц.».</p></section>' +
+          '<section class="cx-paper cx-game-card" id="inventory-card"><h3>Инвентарь <span class="cx-pill">' + myInv.length + '</span></h3>' + invHtml + '</section>' +
           '<section class="cx-paper cx-game-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников</span></div></section>' +
         '</div>' +
         '<div class="cx-game-col cx-game-main">' +
@@ -473,7 +486,7 @@
           '<section class="cx-paper cx-game-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
         '</div>' +
         '<div class="cx-game-col">' +
-          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу.</p></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу. Добейте врага (последний урон) — предмет упадёт в ваш инвентарь.</p></section>' +
           '<section class="cx-paper cx-game-card"><h3>Быстрые правила</h3><ul class="cx-related-grid" style="grid-template-columns:1fr;list-style:none;padding:0;margin:0"><li class="cx-related-item">Атака: d20 + бонус атаки против AC<small>Например, +5 против AC 13 — успех на 8+</small></li><li class="cx-related-item">Урон: кость оружия + модификатор<small>Крит на 20 удваивает кости урона</small></li><li class="cx-related-item">Спасбросок: d20 + модификатор против СЛ<small>СЛ = 8 + мастерство + характеристика</small></li></ul></section>' +
         '</div>' +
       '</div>';
@@ -512,6 +525,7 @@
       renderLobby();
     });
     $$('[data-kick]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('Исключить игрока из комнаты?')) send({ type: 'kick', userId: b.getAttribute('data-kick') }); }); });
+    $$('[data-inv-drop]').forEach(function (b) { b.addEventListener('click', function () { send({ type: 'inventory_drop', id: b.getAttribute('data-inv-drop') }); toast('Предмет выброшен из инвентаря'); }); });
     $$('[data-cact]').forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-cid'), act = b.getAttribute('data-cact');

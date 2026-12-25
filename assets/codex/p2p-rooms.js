@@ -101,6 +101,22 @@
     });
   }
 
+  function rollLoot() {
+    var L = (typeof window !== 'undefined') ? window.CXLoot : null;
+    if (L && typeof L.roll === 'function') return L.roll();
+    return { name: 'Зелье лечения', rarity: 'обычный', desc: '' };
+  }
+  function grantLoot(room, memberId, enemyName) {
+    if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
+    var list = Array.isArray(room.inventories[memberId]) ? room.inventories[memberId] : [];
+    var drop = rollLoot();
+    var item = { id: uid('it'), name: drop.name, rarity: drop.rarity, desc: drop.desc || '', from: clean(enemyName, 60), t: now() };
+    list.push(item);
+    if (list.length > 100) list.splice(0, list.length - 100);
+    room.inventories[memberId] = list;
+    return item;
+  }
+
   function rollDiceExpr(expr) {
     var s = String(expr || '').toLowerCase().replace(/\s+/g, '');
     var m = /^(\d{0,2})d(\d{1,3})([+-]\d{1,3})?$/.exec(s);
@@ -135,7 +151,7 @@
         isOpen: !!room.isOpen, inviteCode: room.inviteCode, p2p: true,
         members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!m.online }; }),
         log: room.log.slice(-80), turn: room.turn || null, round: room.round || 0, combat: room.combat || [],
-        notes: room.notes || '', updatedAt: room.updatedAt || now()
+        notes: room.notes || '', inventories: room.inventories || {}, updatedAt: room.updatedAt || now()
       };
     }
     function sendToPeer(p, obj) {
@@ -186,8 +202,14 @@
           var c = (room.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!c) return;
           var amount = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
           if (msg.type === 'combat_damage') {
+            var wasAlive = c.hp > 0;
             c.hp = Math.max(0, c.hp - amount);
             addLog('combat', meName + ': ' + c.name + ' получает ' + amount + ' урона (осталось HP ' + c.hp + ').', meName);
+            if (wasAlive && c.hp === 0 && !c.looted) {
+              c.looted = true;
+              var dropItem = grantLoot(room, member.id, c.name);
+              if (dropItem) addLog('loot', meName + ' добивает ' + c.name + ' и получает добычу: ' + dropItem.name + ' (' + dropItem.rarity + ').', meName);
+            }
           } else {
             c.hp = Math.min(c.maxHp, c.hp + amount);
             addLog('combat', meName + ' лечит ' + c.name + ' на ' + amount + ' HP (сейчас ' + c.hp + ').', meName);
@@ -216,6 +238,16 @@
         case 'combat_reset': {
           room.combat = []; room.turn = null; room.round = 0;
           addLog('system', meName + ' завершает бой.', meName);
+          return;
+        }
+        case 'inventory_drop': {
+          if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
+          var invBefore = Array.isArray(room.inventories[member.id]) ? room.inventories[member.id] : [];
+          var invAfter = invBefore.filter(function (x) { return x.id !== msg.id; });
+          if (invAfter.length !== invBefore.length) {
+            room.inventories[member.id] = invAfter;
+            addLog('system', meName + ' выбрасывает предмет из инвентаря.', meName);
+          }
           return;
         }
         case 'notes': {
@@ -364,7 +396,7 @@
           id: id, name: clean(msg.name, 40) || 'P2P-кампания', system: clean(msg.system || 'D&D 5e', 20),
           gmId: hostUser.id || 'gm', gmName: uname, isOpen: false, inviteCode: code6(),
           members: [{ id: hostUser.id || 'gm', name: uname, role: 'gm', online: true }],
-          log: [], turn: null, round: 0, combat: [], notes: '', createdAt: now(), updatedAt: now()
+          log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, createdAt: now(), updatedAt: now()
         };
         addLog('system', uname + ' создаёт комнату «' + room.name + '» (P2P).', uname);
         emit({ type: 'room_created', roomId: id });
