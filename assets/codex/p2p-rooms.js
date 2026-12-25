@@ -11,6 +11,7 @@
 
   var PREFIX_O = 'CXP1O.';
   var PREFIX_A = 'CXP1A.';
+  var ROOM_MAX = 8; // человек в комнате: мастер + 7 игроков
   var ICE = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -148,7 +149,7 @@
     function roomState() {
       return {
         id: room.id, name: room.name, system: room.system, gmId: room.gmId || null, gmName: room.gmName || 'Мастер',
-        isOpen: !!room.isOpen, inviteCode: room.inviteCode, p2p: true,
+        isOpen: !!room.isOpen, inviteCode: room.inviteCode, maxMembers: ROOM_MAX, p2p: true,
         members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!m.online }; }),
         log: room.log.slice(-80), turn: room.turn || null, round: room.round || 0, combat: room.combat || [],
         notes: room.notes || '', inventories: room.inventories || {}, updatedAt: room.updatedAt || now()
@@ -284,7 +285,7 @@
     function register(peer, msg) {
       if (!room) { sendToPeer(peer, { type: 'error', message: 'Стол ещё не создан.' }); return; }
       var name = clean(msg.user && msg.user.name, 40) || 'Игрок';
-      if (room.members.length >= 9) { sendToPeer(peer, { type: 'error', message: 'За столом уже максимум игроков.' }); return; }
+      if (room.members.length >= ROOM_MAX) { sendToPeer(peer, { type: 'error', message: 'Комната заполнена: максимум ' + ROOM_MAX + ' человек (мастер и ' + (ROOM_MAX - 1) + ' игроков).' }); return; }
       var memberId = 'p_' + peer.pid;
       var m = room.members.filter(function (x) { return x.id === memberId; })[0];
       if (!m) { m = { id: memberId, name: name, role: 'player', online: true }; room.members.push(m); }
@@ -343,6 +344,7 @@
     async function newOffer() {
       if (!room) throw new Error('Сначала создайте P2P-стол.');
       if (closedAll) throw new Error('Соединение закрыто.');
+      if (room.members.length >= ROOM_MAX) throw new Error('Комната заполнена: максимум ' + ROOM_MAX + ' человек.');
       // Убираем старые неиспользованные приглашения (старше 15 минут).
       Object.keys(peers).forEach(function (pid) {
         var p = peers[pid];

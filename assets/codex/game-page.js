@@ -137,7 +137,7 @@
   function p2pInviteHtml() {
     return '<section class="cx-paper cx-share-card" aria-labelledby="p2p-title">' +
       '<h2 id="p2p-title">Пригласить друга (сайт на GitHub Pages, без туннелей)</h2>' +
-      '<p class="cx-hint" style="margin:0 0 10px">Браузеры соединяются <strong>напрямую</strong> (WebRTC), поэтому сервер и туннели не нужны, а ссылка не умирает вместе с окном online.bat. Обменяйтесь кодами в мессенджере: <strong>мастер</strong> копирует ссылку-приглашение и отправляет другу → <strong>друг с телефона</strong> открывает её и присылает код-ответ → мастер вставляет код-ответ и нажимает «Подключить». После этого стол работает как обычно: кубики, бой, чат, заметки. Пока страница мастера открыта — стол доступен; новых друзей можно приглашать в комнате кнопкой «Пригласить ещё игрока».</p>' +
+      '<p class="cx-hint" style="margin:0 0 10px">Браузеры соединяются <strong>напрямую</strong> (WebRTC), поэтому сервер и туннели не нужны, а ссылка не умирает вместе с окном online.bat. Обменяйтесь кодами в мессенджере: <strong>мастер</strong> копирует ссылку-приглашение и отправляет другу → <strong>друг с телефона</strong> открывает её и присылает код-ответ → мастер вставляет код-ответ и нажимает «Подключить». После этого стол работает как обычно: кубики, бой, чат, заметки. Пока страница мастера открыта — стол доступен; новых друзей можно приглашать в комнате кнопкой «Пригласить ещё игрока». В комнате до 8 человек: мастер и 7 игроков.</p>' +
       '<div class="cx-p2p-cols">' +
         '<div class="cx-p2p-col">' +
           '<label class="cx-field"><span>Вы мастер (ПК): название кампании</span><input type="text" class="cx-input" id="p2p-name" maxlength="40" value="P2P-кампания" autocomplete="off"></label>' +
@@ -207,7 +207,7 @@
   function p2pRoomPanelHtml() {
     return '<section class="cx-paper cx-share-card" id="p2p-room-panel" aria-labelledby="p2p-room-panel-title">' +
       '<h2 id="p2p-room-panel-title">Пригласить игрока по P2P</h2>' +
-      '<p class="cx-hint" style="margin:0 0 8px">1. Скопируйте ссылку-приглашение и отправьте другу в Telegram / WhatsApp. 2. Друг откроет её на телефоне, нажмёт «Присоединиться к P2P-столу» и пришлёт вам код-ответ. 3. Вставьте код-ответ сюда и нажмите «Подключить». 4. Для следующего игрока нажмите «Новое приглашение».</p>' +
+      '<p class="cx-hint" style="margin:0 0 8px">1. Скопируйте ссылку-приглашение и отправьте другу в Telegram / WhatsApp. 2. Друг откроет её на телефоне, нажмёт «Присоединиться к P2P-столу» и пришлёт вам код-ответ. 3. Вставьте код-ответ сюда и нажмите «Подключить». 4. Для следующего игрока нажмите «Новое приглашение». В комнате может быть до 8 человек: вы (мастер) и 7 игроков.</p>' +
       '<label class="cx-field"><span>Ссылка-приглашение для друга</span><textarea class="cx-input cx-p2p-code" id="p2p-room-offer-out" rows="3" readonly placeholder="Готовлю приглашение…"></textarea></label>' +
       '<div class="cx-form-foot" style="margin-top:6px"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-room-offer-copy">Копировать ссылку</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="p2p-room-offer-new">Новое приглашение</button></div>' +
       '<label class="cx-field" style="margin-top:10px"><span>Код-ответ от друга (CXP1A…)</span><textarea class="cx-input cx-p2p-code" id="p2p-room-answer-in" rows="3" placeholder="Вставьте сюда код-ответ" autocomplete="off"></textarea></label>' +
@@ -356,6 +356,7 @@
         renderLobby(); toast('Комната закрыта: в ней не осталось участников.'); break;
       case 'error':
         toast(msg.message || 'Ошибка'); if (!state.room) { var m = $('#join-code-msg'); if (m) m.textContent = msg.message || ''; var cm = $('#create-room-msg'); if (cm) cm.textContent = msg.message || ''; }
+        if (state.p2pRole === 'guest' && !state.room && /заполнен/i.test(msg.message || '')) { leaveP2P(); state.p2pJoinMsg = msg.message; refreshP2PInvite(); }
         break;
       case 'room_list_update': state.rooms = msg.rooms || []; if (!state.room) renderLobby(); break;
       case 'p2p_closed':
@@ -386,7 +387,8 @@
       return;
     }
     host.innerHTML = state.rooms.map(function (r) {
-      return '<div class="cx-room-row"><div><strong>' + esc(r.name) + '</strong><small>' + esc(r.system || 'D&D 5e') + ' · мастер ' + esc(r.gmName) + ' · ' + r.online + ' онлайн из ' + r.members + '</small></div><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" data-join="' + esc(r.id) + '">Войти</button></div>';
+      var rmax = r.max || 8, rfull = r.members >= rmax;
+      return '<div class="cx-room-row"><div><strong>' + esc(r.name) + '</strong><small>' + esc(r.system || 'D&D 5e') + ' · мастер ' + esc(r.gmName) + ' · ' + r.members + '/' + rmax + ' участников · ' + r.online + ' онлайн' + (rfull ? ' · мест нет' : '') + '</small></div>' + (rfull ? '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" disabled>Заполнена</button>' : '<button type="button" class="cx-btn cx-btn-primary cx-btn-sm" data-join="' + esc(r.id) + '">Войти</button>') + '</div>';
     }).join('');
     $$('[data-join]', host).forEach(function (b) { b.addEventListener('click', function () { joinRoom(b.getAttribute('data-join')); }); });
   }
@@ -427,6 +429,8 @@
     var isGm = !!(myMember && myMember.role === 'gm');
     var isP2P = !!(state.p2p && state.p2pRole);
     var isP2PHost = isP2P && state.p2pRole === 'host';
+    var maxMem = room.maxMembers || 8;
+    var roomFull = room.members.length >= maxMem;
     var turnItem = room.combat.filter(function (c) { return c.id === room.turn; })[0];
     var combatHtml = room.combat.length ? room.combat.map(function (c) {
       var pct = Math.round(c.hp / c.maxHp * 100);
@@ -466,12 +470,12 @@
     roomView.innerHTML =
       '<div class="cx-paper cx-room-title">' +
         '<div><h1>' + esc(room.name) + '</h1><p>' + esc(room.system || 'D&D 5e') + ' · мастер ' + esc(room.gmName) + ' · код приглашения <span class="cx-invite-code" id="invite-code">' + esc(room.inviteCode) + '</span> <button type="button" class="cx-mini-btn" id="copy-invite">копировать</button></p></div>' +
-        '<div class="cx-game-topbar"><span class="cx-pill ' + ((isP2P || state.wsOpen) ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status" title="' + (isP2P ? (isP2PHost ? 'P2P-стол: вы мастер, соединение прямое; пока страница открыта, игроки на связи. Друг подключается по ссылке-приглашению из лобби.' : 'P2P-стол: прямое соединение с мастером.') : (state.localMode ? 'Локальный режим: комната синхронизируется между вкладками и окнами этого браузера' : 'Соединение с сервером игрового стола')) + '">' + (isP2P ? (isP2PHost ? 'P2P · вы мастер' : 'P2P · на связи') : (state.localMode ? 'локальный стол' : (state.wsOpen ? 'на связи' : 'переподключение…'))) + '</span>' + (isP2PHost ? '<button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-room-invite">' + (state.p2pPanelOpen ? 'Скрыть приглашение' : 'Пригласить игрока (P2P)') + '</button>' : '') + '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
+        '<div class="cx-game-topbar"><span class="cx-pill ' + ((isP2P || state.wsOpen) ? 'cx-pill-teal' : 'cx-pill-red') + '" id="ws-status" title="' + (isP2P ? (isP2PHost ? 'P2P-стол: вы мастер, соединение прямое; пока страница открыта, игроки на связи. Друг подключается по ссылке-приглашению из лобби.' : 'P2P-стол: прямое соединение с мастером.') : (state.localMode ? 'Локальный режим: комната синхронизируется между вкладками и окнами этого браузера' : 'Соединение с сервером игрового стола')) + '">' + (isP2P ? (isP2PHost ? 'P2P · вы мастер' : 'P2P · на связи') : (state.localMode ? 'локальный стол' : (state.wsOpen ? 'на связи' : 'переподключение…'))) + '</span>' + (isP2PHost ? (roomFull ? '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="p2p-room-invite" disabled>Комната заполнена (' + room.members.length + '/' + maxMem + ')</button>' : '<button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-room-invite">' + (state.p2pPanelOpen ? 'Скрыть приглашение' : 'Пригласить игрока (P2P)') + '</button>') : '') + '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
       '</div>' +
-      (isP2PHost && state.p2pPanelOpen ? p2pRoomPanelHtml() : '') +
+      (isP2PHost && state.p2pPanelOpen && !roomFull ? p2pRoomPanelHtml() : '') +
       '<div class="cx-game-wrap" style="margin-top:14px">' +
         '<div class="cx-game-col">' +
-          '<section class="cx-paper cx-game-card"><h3>Участники <span class="cx-pill">' + room.members.length + '</span></h3><ul class="cx-member-list">' + membersHtml + '</ul></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Участники <span class="cx-pill">' + room.members.length + ' / ' + maxMem + '</span>' + (roomFull ? ' <span class="cx-pill cx-pill-red">заполнена</span>' : '') + '</h3><ul class="cx-member-list">' + membersHtml + '</ul>' + (isGm ? '<p class="cx-hint" style="margin:8px 0 0">' + (roomFull ? 'Комната заполнена: ' + maxMem + ' человек — это максимум (мастер и ' + (maxMem - 1) + ' игроков).' : 'В комнате может быть до ' + maxMem + ' человек: мастер и ' + (maxMem - 1) + ' игроков.') + '</p>' : '') + '</section>' +
           '<section class="cx-paper cx-game-card"><h3>Мой герой</h3><div class="cx-field"><span>Выберите из сохранённых</span><select id="hero-pick">' + heroOpts + '</select></div><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="add-my-hero" ' + (state.heroes.length ? '' : 'disabled') + '>Добавить в бой</button><a class="cx-btn cx-btn-ghost cx-btn-sm" href="characters.html">Создать героя</a></div><p class="cx-hint" style="margin:8px 0 0">Герой появится в списке инициативы с вашими HP. Инициативу можно бросить кнопкой «d20 иниц.».</p></section>' +
           '<section class="cx-paper cx-game-card" id="inventory-card"><h3>Инвентарь <span class="cx-pill">' + myInv.length + '</span></h3>' + invHtml + '</section>' +
           '<section class="cx-paper cx-game-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников</span></div></section>' +

@@ -15,6 +15,7 @@ const DATA_DIR = path.join(ROOT, 'server-data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const MAX_BODY = 1024 * 1024;
 const SESSION_DAYS = 30;
+const ROOM_MAX = 8; // человек в комнате: мастер + 7 игроков
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
@@ -236,7 +237,7 @@ function broadcastRoom(roomId) {
 function roomState(room, user) {
   return {
     id: room.id, name: room.name, system: room.system, gmId: room.gmId || null, gmName: room.gmName || 'Мастер',
-    isOpen: !!room.isOpen, inviteCode: room.inviteCode, members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: m.online }; }),
+    isOpen: !!room.isOpen, inviteCode: room.inviteCode, maxMembers: ROOM_MAX, members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: m.online }; }),
     log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', inventories: room.inventories || {}, updatedAt: room.updatedAt
   };
 }
@@ -437,7 +438,7 @@ function handleWs(conn, msg) {
 
 function publicRoomList() {
   return Array.from(rooms.values()).filter(function (r) { return r.isOpen; }).map(function (r) {
-    return { id: r.id, name: r.name, system: r.system, gmName: r.gmName, members: r.members.length, online: r.members.filter(function (m) { return m.online; }).length, round: r.round };
+    return { id: r.id, name: r.name, system: r.system, gmName: r.gmName, members: r.members.length, max: ROOM_MAX, online: r.members.filter(function (m) { return m.online; }).length, round: r.round };
   });
 }
 
@@ -459,6 +460,7 @@ function joinRoom(conn, roomCode, inviteCode) {
   if (!already) {
     const code = String(inviteCode || roomCode || '').trim().toUpperCase();
     if (!room.isOpen && !(code && code === String(room.inviteCode || '').toUpperCase())) { conn.send({ type: 'error', message: 'Комната закрыта. Нужен код приглашения.' }); return; }
+    if (room.members.length >= ROOM_MAX) { conn.send({ type: 'error', message: 'Комната заполнена: максимум ' + ROOM_MAX + ' человек (мастер и ' + (ROOM_MAX - 1) + ' игроков).' }); return; }
     room.members.push({ id: conn.user.id, name: conn.user.name, role: room.gmId === conn.user.id ? 'gm' : 'player', online: true });
     addLog(room, 'system', conn.user.name + ' присоединяется к столу.', conn.user.name);
   }

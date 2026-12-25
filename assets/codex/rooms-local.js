@@ -8,6 +8,7 @@
   var CH = 'codex-rooms-v1';
   var TTL = 8000;
   var TOUCH_MS = 2500;
+  var ROOM_MAX = 8; // человек в комнате: мастер + 7 игроков
 
   function now() { return Date.now(); }
   function uid(prefix) { return prefix + '_' + Math.random().toString(36).slice(2, 10); }
@@ -44,7 +45,7 @@
   function publicRoom(r) {
     var on = onlineSet(r);
     return {
-      id: r.id, name: r.name, system: r.system, gmName: r.gmName, members: r.members.length,
+      id: r.id, name: r.name, system: r.system, gmName: r.gmName, members: r.members.length, max: ROOM_MAX,
       online: r.members.filter(function (m) { return on[m.id]; }).length, round: r.round || 0, local: true
     };
   }
@@ -52,7 +53,7 @@
     var on = onlineSet(r);
     return {
       id: r.id, name: r.name, system: r.system, gmId: r.gmId || null, gmName: r.gmName || 'Мастер',
-      isOpen: !!r.isOpen, inviteCode: r.inviteCode, local: true,
+      isOpen: !!r.isOpen, inviteCode: r.inviteCode, maxMembers: ROOM_MAX, local: true,
       members: r.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!on[m.id] }; }),
       log: (r.log || []).slice(-80), turn: r.turn || null, round: r.round || 0, combat: r.combat || [],
       notes: r.notes || '', inventories: r.inventories || {}, updatedAt: r.updatedAt || now()
@@ -219,6 +220,7 @@
               out.push({ type: 'error', message: 'Комната закрыта. Нужен код приглашения.' }); break;
             }
             if (!already) {
+              if (r2.members.length >= ROOM_MAX) { out.push({ type: 'error', message: 'Комната заполнена: максимум ' + ROOM_MAX + ' человек (мастер и ' + (ROOM_MAX - 1) + ' игроков).' }); break; }
               r2.members.push({ id: me.id, name: me.name, role: r2.gmId === me.id ? 'gm' : 'player' });
               addLog(r2, 'system', me.name + ' присоединяется к столу.', me.name);
             }
