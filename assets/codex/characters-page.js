@@ -41,6 +41,14 @@
   function raceAt() { var i = parseInt(form.elements.race.value, 10); return state.races[isFinite(i) ? i : 0] || state.races[0] || null; }
   function subAt() { var r = raceAt(); var subs = (r && r.subs) || []; var v = form.elements.subrace.value; if (v === '' || !subs[parseInt(v, 10)]) return null; return subs[parseInt(v, 10)]; }
   function classAt(sel) { var i = parseInt(sel.value, 10); return state.classes[isFinite(i) ? i : 0] || state.classes[0] || null; }
+  var SUB_GROUP_LABEL = { official: 'Официальный', ua: 'Unearthed Arcana', hb: 'Homebrew' };
+  var SUB_GROUP_ORDER = ['official', 'ua', 'hb'];
+  function classSubAt() {
+    var c = classAt(form.elements.cls), subs = (c && c.subs) || [];
+    var v = form.elements.subclass ? form.elements.subclass.value : '';
+    if (!v) return null;
+    return subs.filter(function (x) { return x.name === v; })[0] || null;
+  }
   function totalBonus() {
     var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, r = raceAt(), s = subAt();
     [r, s].forEach(function (x) { if (x && x.bonus) AB.forEach(function (a) { out[a[0]] += (+x.bonus[a[0]] || 0); }); });
@@ -170,6 +178,25 @@
     sel.innerHTML = '<option value="">Без подрасы (базовая раса)</option>' + subs.map(function (x, i) { return '<option value="' + i + '">' + esc(x.name) + '</option>'; }).join('');
     if (selectedName) { var idx = subs.findIndex(function (x) { return x.name === selectedName; }); if (idx >= 0) sel.value = String(idx); }
   }
+  function fillSubclasses(selectedName) {
+    var sel = $('#hero-subclass'), c = classAt(form.elements.cls), subs = (c && c.subs) || [];
+    if (!subs.length) {
+      sel.innerHTML = '<option value="">— у этого класса нет подклассов в кодексе —</option>';
+      sel.disabled = true; sel.value = ''; return;
+    }
+    sel.disabled = false;
+    var groups = { official: [], ua: [], hb: [] };
+    subs.forEach(function (x) {
+      var g = groups[x.group] ? x.group : 'official';
+      groups[g].push('<option value="' + esc(x.name) + '">' + esc(x.name) + (x.lvl > 1 ? ' (с ' + x.lvl + '-го ур.)' : '') + '</option>');
+    });
+    sel.innerHTML = '<option value="">Без подкласса (выбрать позже)</option>' + SUB_GROUP_ORDER.filter(function (g) { return groups[g].length; }).map(function (g) {
+      var label = (g === 'official' ? 'Официальные подклассы' : (g === 'ua' ? 'Unearthed Arcana и неофициальные' : 'Homebrew')) + ' (' + groups[g].length + ')';
+      return '<optgroup label="' + esc(label) + '">' + groups[g].join('') + '</optgroup>';
+    }).join('');
+    if (selectedName && subs.some(function (x) { return x.name === selectedName; })) sel.value = selectedName;
+    else sel.value = '';
+  }
   function fillClassSelects() {
     var sel = $('#hero-cls'), prev = sel.value;
     sel.innerHTML = optionGroups(state.classes, function (c) { return c.name; }, prev);
@@ -177,6 +204,7 @@
     var m = $('#hero-multiclass'), prevM = m.value;
     m.innerHTML = '<option value="">Без второго класса</option>' + optionGroups(state.classes, function (c) { return c.name; }, prevM);
     if (prevM !== '' && state.classes[parseInt(prevM, 10)]) m.value = prevM; else m.value = '';
+    fillSubclasses();
   }
 
   /* ---------- Информация о расе / подрасе / классе ---------- */
@@ -227,8 +255,24 @@
       else if (c.spellRule.kind === 'known') tags.push('<span class="cx-pill cx-pill-teal">Заклинания: известные по таблице класса</span>');
       else if (c.spellRule.kind === 'prepared') tags.push('<span class="cx-pill cx-pill-teal">Заклинания: подготовка (мод. ' + esc(AB_GEN[c.spellRule.ability] || '') + (c.spellRule.half ? ' + половина уровня)' : ' + уровень)') + '</span>');
     } else tags.push('<span class="cx-pill">Заклинания: нет таблицы в кодексе</span>');
-    host.innerHTML = '<div class="cx-info-head"><strong>' + esc(c.name) + '</strong>' + (c.en ? ' <span class="cx-hint">[' + esc(c.en) + ']</span>' : '') + ' ' + sourcePill(c) + (c.src ? ' <span class="cx-hint">' + esc(c.src) + '</span>' : '') + '</div><div class="cx-info-tags">' + tags.join('') + '</div>' +
+    var html = '<div class="cx-info-head"><strong>' + esc(c.name) + '</strong>' + (c.en ? ' <span class="cx-hint">[' + esc(c.en) + ']</span>' : '') + ' ' + sourcePill(c) + (c.src ? ' <span class="cx-hint">' + esc(c.src) + '</span>' : '') + '</div><div class="cx-info-tags">' + tags.join('') + '</div>' +
       (c.text ? '<details class="cx-details"><summary>Описание класса из кодекса</summary><div class="cx-info-text">' + esc(c.text) + '</div></details>' : '');
+    var subs = c.subs || [], sub = classSubAt();
+    if (sub) {
+      var lv = Math.max(1, Math.min(20, parseInt(form.elements.level.value, 10) || 1));
+      var subPill = sub.group === 'hb' ? '<span class="cx-pill cx-pill-hb">Homebrew</span>' : (sub.group === 'ua' ? '<span class="cx-pill cx-pill-gold">Unearthed Arcana</span>' : '<span class="cx-pill cx-pill-gold">Официальный</span>');
+      html += '<div class="cx-info-sub"><div class="cx-info-head"><strong>Подкласс: ' + esc(sub.name) + '</strong> ' + subPill + ' <span class="cx-pill">Выбирается на ' + sub.lvl + '-м уровне</span>' + (sub.src ? ' <span class="cx-hint">' + esc(sub.src) + '</span>' : '') + '</div>' +
+        (lv < sub.lvl ? '<p class="cx-hint" style="margin:4px 0 0">Сейчас уровень героя ' + lv + ' — подкласс откроется на ' + sub.lvl + '-м уровне (можно выбрать заранее).</p>' : '') +
+        (sub.desc ? '<p class="cx-info-line">' + esc(sub.desc) + '</p>' : '') +
+        (sub.text ? '<details class="cx-details"><summary>Описание подкласса из кодекса (' + sub.text.length.toLocaleString('ru-RU') + ' симв.)</summary><div class="cx-info-text">' + esc(sub.text) + '</div></details>' : '') + '</div>';
+    } else if (subs.length) {
+      var nums = subs.filter(function (x) { return x.lvl; }).map(function (x) { return x.lvl; });
+      var firstLvl = nums.length ? Math.min.apply(null, nums) : 3;
+      html += '<p class="cx-hint" style="margin:8px 0 0">У класса есть подклассы (' + subs.length + '), обычно выбираются на ' + firstLvl + '-м уровне — выберите подходящий в списке «Подкласс», его описание появится здесь.</p>';
+    } else {
+      html += '<p class="cx-hint" style="margin:8px 0 0">У этого класса нет подклассов в кодексе (для самодельных классов подкласс можно описать в «Других заклинаниях и особенностях»).</p>';
+    }
+    host.innerHTML = html;
   }
 
   /* ---------- Навыки ---------- */
@@ -418,7 +462,7 @@
     var spells = state.sel.spells.concat(splitList(form.elements.spellsExtra.value)).join(', ');
     var items = state.sel.items.concat(splitList(form.elements.itemsExtra.value)).join(', ');
     return {
-      name: (form.elements.name.value || '').trim(), race: race, sub: sub, cls: cls, multiclass: mIdx >= 0 ? state.classes[mIdx] : null,
+      name: (form.elements.name.value || '').trim(), race: race, sub: sub, cls: cls, subclass: classSubAt(), multiclass: mIdx >= 0 ? state.classes[mIdx] : null,
       level: level, background: (form.elements.background.value || '').trim(), base: base, abilities: abilities, bonus: bon,
       flex: !!((race && race.flex) || (sub && sub.flex)),
       skills: skills, spells: spells, items: items, notes: (form.elements.notes.value || '').trim()
@@ -475,7 +519,7 @@
       itemsHtml = '<div class="cx-sheet-block"><h3>Снаряжение</h3>' + (list.length ? '<div class="cx-sheet-tags">' + list.join('') + '</div>' : '') + (extraIt.length ? '<p>' + esc(extraIt.join(', ')) + '</p>' : '') + '</div>';
     }
     host.innerHTML =
-      '<div class="cx-sheet-head"><h2>' + esc(d.name || 'Имя героя') + '</h2><p>' + raceLine + ' · ' + esc(d.cls.name) + (d.multiclass ? ' / ' + esc(d.multiclass.name) : '') + ' · ' + d.level + ' уровень' + (d.background ? ' · ' + esc(d.background) : '') + '</p></div>' +
+      '<div class="cx-sheet-head"><h2>' + esc(d.name || 'Имя героя') + '</h2><p>' + raceLine + ' · ' + esc(d.cls.name) + (d.subclass ? ' (' + esc(d.subclass.name) + ')' : '') + (d.multiclass ? ' / ' + esc(d.multiclass.name) : '') + ' · ' + d.level + ' уровень' + (d.background ? ' · ' + esc(d.background) : '') + '</p></div>' +
       '<div class="cx-sheet-vitals" style="grid-template-columns:repeat(6,1fr)">' +
         '<div class="cx-sheet-vital"><span>HP</span><strong>' + s.hp + '</strong></div>' +
         '<div class="cx-sheet-vital"><span>AC</span><strong>' + s.ac + '</strong></div>' +
@@ -489,6 +533,7 @@
       '</div>' +
       (bonParts.length ? '<p class="cx-hint" style="margin:8px 0 0">Бонусы расы и подрасы: ' + esc(bonParts.join(' · ')) + '</p>' : '') +
       (d.flex ? '<p class="cx-hint" style="margin:4px 0 0">Гибкий бонус расы: распределите +2/+1 (или +1/+1/+1) вручную — итог в клетках выше считается без него.</p>' : '') +
+      (d.subclass ? '<div class="cx-sheet-block"><h3>Подкласс: ' + esc(d.subclass.name) + '</h3>' + (d.subclass.desc ? '<p>' + esc(d.subclass.desc) + '</p>' : '') + '<p class="cx-hint">Выбор подкласса: ' + d.subclass.lvl + '-й уровень' + (SUB_GROUP_LABEL[d.subclass.group] ? ' · ' + esc(SUB_GROUP_LABEL[d.subclass.group]) : '') + (d.level < d.subclass.lvl ? ' · внимание: уровень героя ' + d.level + ' меньше ' + d.subclass.lvl + ', подкласс ещё не открыт' : '') + '. Полное описание — в панели класса выше.</p></div>' : '') +
       '<div class="cx-sheet-block"><h3>Чувства и скорость</h3><p>Скорость ' + s.speed + ' футов · Пассивное Восприятие ' + s.pp + ' · Бонус мастерства ' + sgn(s.prof) + '</p></div>' +
       skillsHtml +
       (d.skills && !skillNames.length ? '<div class="cx-sheet-block"><h3>Навыки</h3><p>' + esc(d.skills) + '</p></div>' : '') +
@@ -501,7 +546,7 @@
   function heroToPayload(d) {
     var s = statsOf(d);
     return {
-      name: d.name, level: d.level, race: d.race.name, subrace: d.sub ? d.sub.name : '', cls: d.cls.name, multiclass: d.multiclass ? d.multiclass.name : '',
+      name: d.name, level: d.level, race: d.race.name, subrace: d.sub ? d.sub.name : '', cls: d.cls.name, subclass: d.subclass ? d.subclass.name : '', multiclass: d.multiclass ? d.multiclass.name : '',
       background: d.background, abilities: d.abilities, hp: s.hp, maxHp: s.hp, ac: s.ac, speed: s.speed,
       skills: d.skills, features: '', items: d.items, spells: d.spells, notes: d.notes
     };
@@ -522,7 +567,7 @@
         state.classes.push({
           name: c.title, en: '', src: 'Своя запись', custom: true, die: Math.max(4, Math.min(20, +d.hp || 8)),
           key: d.effect && /cha|харизм/i.test(d.effect) ? 'cha' : d.effect && /int|интеллект/i.test(d.effect) ? 'int' : d.effect && /wis|мудр/i.test(d.effect) ? 'wis' : d.effect && /dex|ловк/i.test(d.effect) ? 'dex' : 'str',
-          armor: 1, saves: '', hit: '', text: c.description || ''
+          armor: 1, saves: '', hit: '', text: c.description || '', subs: []
         });
       } else if (c.type === 'spell') {
         state.spells.push({ name: c.title, en: '', level: Math.max(0, Math.min(9, +d.level || 0)), school: d.school || '', classes: [], src: 'Своя запись', custom: true, desc: c.description || '' });
@@ -564,7 +609,7 @@
     }
     host.innerHTML = state.heroes.map(function (h) {
       var raceTxt = h.race + (h.subrace ? ' (' + h.subrace + ')' : '');
-      var sub = raceTxt + ' · ' + h.cls + (h.multiclass ? ' / ' + h.multiclass : '') + ' · ' + h.level + ' ур.';
+      var sub = raceTxt + ' · ' + h.cls + (h.subclass ? ' (' + h.subclass + ')' : '') + (h.multiclass ? ' / ' + h.multiclass : '') + ' · ' + h.level + ' ур.';
       return '<article class="cx-paper cx-hero-card' + (state.editingId === h.id ? ' is-selected' : '') + '" data-id="' + esc(h.id) + '">' +
         '<div class="cx-hero-card-top"><span class="cx-avatar lg">' + esc((h.name || '?').slice(0, 1).toUpperCase()) + '</span><div><h3>' + esc(h.name) + '</h3><p>' + esc(sub) + '</p></div></div>' +
         '<div class="cx-hero-stats"><span class="cx-pill cx-pill-red">HP ' + h.hp + '/' + h.maxHp + '</span><span class="cx-pill cx-pill-gold">AC ' + h.ac + '</span><span class="cx-pill">Атака ' + sgn(heroAttack(h)) + '</span><span class="cx-pill">Скорость ' + (h.speed || 30) + ' ф</span></div>' +
@@ -615,6 +660,12 @@
     var mIdx = h.multiclass ? state.classes.findIndex(function (c) { return c.name === h.multiclass; }) : -1;
     if (h.multiclass && mIdx < 0) { state.classes.push({ name: h.multiclass, en: '', src: '', die: 8, key: 'str', armor: 1, saves: '', hit: '', text: '' }); mIdx = state.classes.length - 1; fillClassSelects(); }
     $('#hero-cls').value = String(cIdx);
+    var subClassName = h.subclass || '', clsObj = state.classes[cIdx];
+    if (subClassName && clsObj) {
+      if (!clsObj.subs) clsObj.subs = [];
+      if (!clsObj.subs.some(function (x) { return x.name === subClassName; })) clsObj.subs.push({ name: subClassName, group: clsObj.hb || clsObj.pack || clsObj.custom ? 'hb' : 'official', lvl: 3, src: '', desc: '', text: '' });
+    }
+    fillSubclasses(subClassName);
     $('#hero-multiclass').value = mIdx >= 0 ? String(mIdx) : '';
     // навыки
     state.sel.skills = {};
@@ -663,6 +714,7 @@
     $('#hero-race').value = String(defaultRaceIndex());
     fillSubraces();
     $('#hero-cls').value = String(defaultClassIndex());
+    fillSubclasses();
     $('#hero-multiclass').value = '';
     fillSpellFilters(); fillItemFilters();
     renderSkills(); renderSpellResults(); renderSpellSelected(); renderItemResults(); renderItemSelected();
@@ -690,7 +742,7 @@
     renderGuestNote();
     fillRaceSelect(); fillClassSelects();
     $('#hero-race').value = String(defaultRaceIndex());
-    fillSubraces(); $('#hero-cls').value = String(defaultClassIndex());
+    fillSubraces(); $('#hero-cls').value = String(defaultClassIndex()); fillSubclasses();
     renderSkills();
     buildAbilityInputs({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 });
     renderRaceInfo(); renderClassInfo();
@@ -701,6 +753,7 @@
       if (t && t.name === 'name') { renderPreview(); return; }
       if (t && t.name === 'skillsExtra') { renderPreview(); return; }
       if (t && (t.name === 'spellsExtra' || t.name === 'itemsExtra')) { renderPreview(); return; }
+      if (t && t.name === 'level') { renderClassInfo(); renderPreview(); return; }
       if (t && t.getAttribute('data-skill')) {
         var skName = t.getAttribute('data-skill');
         if (t.checked) {
@@ -719,7 +772,8 @@
       var t = e.target;
       if (t === form.elements.race) { fillSubraces(); renderRaceInfo(); renderPreview(); return; }
       if (t === form.elements.subrace) { renderRaceInfo(); renderPreview(); return; }
-      if (t === form.elements.cls) { renderClassInfo(); renderSkills(); updateSkillLimit(); renderPreview(); return; }
+      if (t === form.elements.cls) { fillSubclasses(); renderClassInfo(); renderSkills(); updateSkillLimit(); renderPreview(); return; }
+      if (t === form.elements.subclass) { renderClassInfo(); renderPreview(); return; }
       if (t === form.elements.multiclass) { renderSkills(); updateSkillLimit(); renderPreview(); return; }
       renderPreview();
     });

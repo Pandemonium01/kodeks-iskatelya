@@ -283,6 +283,68 @@ function parseSpellRule(html, text) {
   return null;
 }
 
+/* ---------- Подклассы: вытаскиваем секции-подклассы из HTML класса ---------- */
+// Служебные разделы, которые не являются подклассами (классовые умения, стили, доп. правила).
+const SUBCLASS_SKIP = {
+  'Друид': ['Изучение дикого облика'],
+  'Воин': ['УлучшениЯ огнестрельного оружия'],
+  'Волшебник': ['Искусства'],
+  'Изобретатель': ['Инфузии изобретателя'],
+  'Колдун': ['Таинственные воззвания'],
+  'Алхимик': ['Открытия'],
+  'Альтернативный Воин': ['Боевые стили', '2 ступень', '3 ступень', '4 ступень', '5 ступень', 'Зачарованные выстрелы', 'Чертежи', 'Руны', 'Пайки'],
+  'Альтернативный монах': ['Техники'],
+  'Воевода': ['Боевые стили Воеводы', '2 ступень', '3 ступень', '4 ступень', '5 ступень'],
+  'Кровавый охотник': ['МУТАГЕНЫ', 'Проклятья крови'],
+  'Савант': ['Руны'],
+  'Шаман': ['Тотемы']
+};
+function parseSubclasses(html, clsName, hbClass) {
+  const src = String(html || '');
+  const re = /<h2[^>]*>([\s\S]*?)<\/h2>/gi;
+  const hs = []; let m;
+  while ((m = re.exec(src))) hs.push({ start: m.index, end: m.index + m[0].length, name: oneLine(plain(m[1])) });
+  const skip = SUBCLASS_SKIP[clsName] || [];
+  const out = [], seen = {};
+  let group = hbClass ? 'hb' : 'official';
+  for (let i = 0; i < hs.length; i++) {
+    const h = hs[i];
+    if (/unearthed arcana|unofficial/i.test(h.name)) { group = 'ua'; continue; }
+    if (/homebrew/i.test(h.name)) { group = 'hb'; continue; }
+    if (!h.name || h.name.length > 70) continue;
+    if (/^(Классовые умения|Углублённая предыстория)/i.test(h.name)) continue;
+    if (skip.indexOf(h.name) >= 0) continue;
+    const body = src.slice(h.end, i + 1 < hs.length ? hs[i + 1].start : src.length);
+    const lm = /<em>[^<]{0,60}?(\d+)\s*-?й?\s*уровень/i.exec(body);
+    if (!lm) continue;
+    if (body.length < 900) continue;
+    if ((body.match(/<h[34][^>]*>/gi) || []).length < 3) continue;
+    if (/^\s*<ul>/.test(body)) continue;
+    if (seen[h.name]) continue;
+    const textFull = plain(body);
+    if (textFull.length < 200) continue;
+    let lvl = parseInt(lm[1], 10);
+    if (!(lvl >= 1 && lvl <= 20)) lvl = 3;
+    let srcName = '';
+    const sm = /Источник\s*:\s*([^\n]{0,120})/i.exec(textFull);
+    if (sm) srcName = sm[1].replace(/[«»"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    let desc = textFull.replace(/^Источник\s*:[^\n]*\n?/i, '').replace(/Данная\s+«?Unearthed Arcana»?[^\n]*\n?/ig, '').trim();
+    desc = desc.slice(0, 240).replace(/\s+\S*$/, '') + (desc.length > 240 ? '…' : '');
+    seen[h.name] = 1;
+    out.push({ name: h.name, group: group, lvl: lvl, src: srcName, desc: desc, text: textFull.slice(0, 3000) });
+  }
+  return out;
+}
+// Уровень получения подкласса у класса обычно один: берём самый частый, аномалии (когда первый <em> — про другую черту) выравниваем.
+function normalizeSubLevels(list) {
+  list.forEach(function (c) {
+    const subs = c.subs || []; if (subs.length < 2) return;
+    const counts = {}; subs.forEach(function (s) { counts[s.lvl] = (counts[s.lvl] || 0) + 1; });
+    const modal = +Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
+    if (modal >= 1 && modal <= 20) subs.forEach(function (s) { s.lvl = modal; });
+  });
+}
+
 function buildClass(rec, flags) {
   const t = splitTitle(rec.title);
   const html = String(rec.html || '');
@@ -310,7 +372,10 @@ function buildClass(rec, flags) {
   const skillRule = buildSkillRule(t.name, text, official);
   let spellRule = parseSpellRule(html, text);
   if (!spellRule && official) spellRule = { kind: 'none', cantrips: new Array(21).fill(0), known: null, maxLevel: new Array(21).fill(0), ability: null, half: false };
-  return { name: t.name, en: t.en, src: rec.source || '', hb: !!rec.homebrew, pack: !!(flags && flags.pack), die, key, armor, saves, hit, skillRule, spellRule, text: text.slice(0, 12000) };
+  const subs = parseSubclasses(html, t.name, !!rec.homebrew || !!(flags && flags.pack));
+  const out = { name: t.name, en: t.en, src: rec.source || '', hb: !!rec.homebrew, pack: !!(flags && flags.pack), die, key, armor, saves, hit, skillRule, spellRule, text: text.slice(0, 12000) };
+  if (subs.length) out.subs = subs;
+  return out;
 }
 
 /* ---------- Заклинания / предметы ---------- */
@@ -329,6 +394,8 @@ const races = (core.races || []).map((r) => buildRace(r));
 const racesHb = (core['races-hb'] || []).map((r) => buildRace(r, { pack: false }));
 const classes = (core.classes || []).map((r) => buildClass(r));
 const classesHb = (core['classes-hb'] || []).map((r) => buildClass(r));
+normalizeSubLevels(classes);
+normalizeSubLevels(classesHb);
 const spells = (items_.spells || []).map((r) => buildSpell(r));
 const spellsHb = (items_['spells-hb'] || []).map((r) => buildSpell(r));
 const items = (items_.items || []).map((r) => buildItem(r));
@@ -375,6 +442,7 @@ console.log('flex-only races:', flexOnly.length, flexOnly.slice(0, 10).map((r) =
 console.log('elf test:', JSON.stringify({ name: allR.find(r => r.name === 'Эльф' && !r.hb)?.bonus, subs: allR.find(r => r.name === 'Эльф' && !r.hb)?.subs?.map(s => s.name + '=' + bonusText(s.bonus) + (s.flex ? '/flex' : '')) }));
 console.log('dwarf test:', JSON.stringify({ name: allR.find(r => r.name === 'Дварф' && !r.hb)?.bonus, flex: allR.find(r => r.name === 'Дварф' && !r.hb)?.flex, subs: allR.find(r => r.name === 'Дварф' && !r.hb)?.subs?.map(s => s.name + '=' + bonusText(s.bonus) + (s.flex ? '/flex' : '')) }));
 console.log('classes:', allC.length, 'no-key:', allC.filter(c => c.key === 'str' && !BASE_CLASS_META[c.name]).length, 'dies:', allC.map(c => c.name + ' d' + c.die + ' ' + c.key + ' a' + c.armor).join(' | ').slice(0, 900));
+console.log('SUBCLASSES:', allC.reduce((n, c) => n + ((c.subs || []).length), 0), 'classes with subs:', allC.filter(c => (c.subs || []).length).length, '| by class:', allC.filter(c => (c.subs || []).length).map(c => c.name + '=' + c.subs.length + '(' + c.subs[0].lvl + ')').join(', '));
 console.log('SKILL RULES:', allC.map(c => c.name + ': есть=' + (c.skillRule ? c.skillRule.count : '?') + (c.skillRule && c.skillRule.pool ? ' из ' + c.skillRule.pool.length : ' любые') + (c.skillRule && c.skillRule.mc ? ' mc+' + c.skillRule.mc : '')).join(' | '));
 console.log('SPELL RULES:', allC.map(c => c.name + ': ' + (c.spellRule ? c.spellRule.kind + (c.spellRule.kind === 'prepared' ? '(' + c.spellRule.ability + (c.spellRule.half ? ',half' : '') + ')' : '') + ' c1=' + c.spellRule.cantrips[1] + ' k1=' + (c.spellRule.known ? c.spellRule.known[1] : '-') + ' k5=' + (c.spellRule.known ? c.spellRule.known[5] : '-') + ' L5=' + c.spellRule.maxLevel[5] + ' L20=' + c.spellRule.maxLevel[20] : 'нет (лимит не применяется)')).join(' | '));
 console.log('spells:', out.spells.length, 'hb:', out.spells.filter(s => s.hb).length, 'pack:', out.spells.filter(s => s.pack).length, 'items:', out.items.length);

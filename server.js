@@ -645,7 +645,7 @@ function sanitizeCharacter(b) {
   const hp = Math.max(1, Math.min(999, parseInt(b.hp, 10) || 1)), ac = Math.max(1, Math.min(40, parseInt(b.ac, 10) || 10));
   return {
     hero: {
-      name: name, level: level, race: cleanText(b.race, 60) || 'Человек', subrace: cleanText(b.subrace, 80) || '', cls: cleanText(b.cls, 60) || 'Воин',
+      name: name, level: level, race: cleanText(b.race, 60) || 'Человек', subrace: cleanText(b.subrace, 80) || '', cls: cleanText(b.cls, 60) || 'Воин', subclass: cleanText(b.subclass, 80) || '',
       multiclass: cleanText(b.multiclass, 60) || '', background: cleanText(b.background, 80) || '',
       abilities: ab, hp: hp, maxHp: Math.max(hp, parseInt(b.maxHp, 10) || hp), ac: ac, speed: Math.max(0, Math.min(200, parseInt(b.speed, 10) || 30)),
       skills: cleanText(b.skills, 600) || '', features: cleanText(b.features, 900) || '', items: cleanText(b.items, 1500) || '', spells: cleanText(b.spells, 2000) || '',

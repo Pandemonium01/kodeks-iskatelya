@@ -449,7 +449,7 @@
       return '<li><span class="cx-dot' + (m.online ? ' on' : '') + '" title="' + (m.online ? 'онлайн' : 'офлайн') + '"></span><span class="name">' + esc(m.name) + '</span>' + (m.role === 'gm' ? '<span class="cx-pill cx-pill-gold">мастер</span>' : '') + (isGm && m.role !== 'gm' ? '<button type="button" class="cx-mini-btn danger" data-kick="' + esc(m.id) + '" title="Исключить">×</button>' : '') + '</li>';
     }).join('');
 
-    var heroOpts = state.heroes.length ? state.heroes.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' · ' + esc(h.cls) + ' · ' + h.level + ' ур. (HP ' + h.hp + ', AC ' + h.ac + ')</option>'; }).join('') : '<option value="">Нет сохранённых героев</option>';
+    var heroOpts = state.heroes.length ? state.heroes.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' · ' + esc(h.cls) + (h.subclass ? ' (' + esc(h.subclass) + ')' : '') + ' · ' + h.level + ' ур. (HP ' + h.hp + ', AC ' + h.ac + ')</option>'; }).join('') : '<option value="">Нет сохранённых героев</option>';
 
     roomView.innerHTML =
       '<div class="cx-paper cx-room-title">' +
@@ -543,7 +543,7 @@
     var addHero = $('#add-my-hero');
     if (addHero) addHero.addEventListener('click', function () {
       var id = $('#hero-pick').value; var h = state.heroes.filter(function (x) { return x.id === id; })[0]; if (!h) { toast('Сначала создайте героя'); return; }
-      send({ type: 'combat_add', name: h.name + ' (' + h.cls + ')', hp: heroHpVal(h), init: null });
+      send({ type: 'combat_add', name: h.name + ' (' + h.cls + (h.subclass ? ', ' + h.subclass : '') + ')', hp: heroHpVal(h), init: null });
       toast('Герой добавлен в бой. Бросьте ему инициативу кнопкой d20.');
     });
     var saveNotes = $('#save-notes'); if (saveNotes) saveNotes.addEventListener('click', function () { send({ type: 'notes', notes: $('#room-notes').value }); toast('Заметки отправлены'); });
