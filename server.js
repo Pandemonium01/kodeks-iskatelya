@@ -238,19 +238,21 @@ function roomState(room, user) {
   return {
     id: room.id, name: room.name, system: room.system, gmId: room.gmId || null, gmName: room.gmName || 'Мастер',
     isOpen: !!room.isOpen, inviteCode: room.inviteCode, maxMembers: ROOM_MAX, members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: m.online }; }),
-    log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', inventories: room.inventories || {}, customMonsters: room.customMonsters || [], updatedAt: room.updatedAt
+    log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', inventories: room.inventories || {}, characters: room.characters || {}, customMonsters: room.customMonsters || [], updatedAt: room.updatedAt
   };
 }
 
-// Добыча за убийство: предмет из набора CXLoot падает в инвентарь добившего.
-function grantLoot(room, memberId, enemyName) {
-  if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
-  var list = Array.isArray(room.inventories[memberId]) ? room.inventories[memberId] : [];
-  var drop = CXLoot.roll();
-  var item = { id: uid('it'), name: drop.name, rarity: drop.rarity, desc: drop.desc || '', from: cleanText(enemyName, 60), t: now() };
+// Добыча за убийство: предмет падает в инвентарь героя-победителя (не игрока).
+function grantLoot(room, heroId, enemyName) {
+  if (!heroId || !charactersOf(room)[heroId]) return null;
+  const list = invListOf(room, heroId);
+  invNormSlots(list);
+  if (list.length >= INV_SLOTS) return null;
+  const slot = nextFreeSlot(list);
+  if (slot < 0) return null;
+  const drop = CXLoot.roll();
+  const item = { id: uid('it'), name: drop.name, rarity: drop.rarity, desc: drop.desc || '', from: cleanText(enemyName, 60), t: now(), slot: slot };
   list.push(item);
-  if (list.length > 100) list.splice(0, list.length - 100);
-  room.inventories[memberId] = list;
   return item;
 }
 
@@ -261,6 +263,34 @@ function invListOf(room, userId) {
   if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
   if (!Array.isArray(room.inventories[userId])) room.inventories[userId] = [];
   return room.inventories[userId];
+}
+const INV_SLOTS = 36;
+function invNormSlots(list) {
+  const used = {};
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i]; if (!it || typeof it !== 'object') continue;
+    const sl = typeof it.slot === 'number' ? it.slot : -1;
+    if (sl >= 0 && sl < INV_SLOTS && Math.floor(sl) === sl && !used[sl]) used[sl] = true;
+    else delete it.slot;
+  }
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i]; if (!it || typeof it !== 'object' || typeof it.slot === 'number') continue;
+    for (let k = 0; k < INV_SLOTS; k++) { if (!used[k]) { it.slot = k; used[k] = true; break; } }
+  }
+  return list;
+}
+function nextFreeSlot(list) {
+  const used = {}; list.forEach(function (it) { if (it && typeof it.slot === 'number') used[it.slot] = true; });
+  for (let k = 0; k < INV_SLOTS; k++) if (!used[k]) return k;
+  return -1;
+}
+function starterInventory() {
+  const kit = (CXLoot && typeof CXLoot.startingKit === 'function') ? CXLoot.startingKit() : [];
+  return kit.map(function (k, i) { return { id: uid('it'), name: k.name, rarity: k.rarity || 'обычный', desc: k.desc || '', from: 'Начальное снаряжение', t: now(), slot: i }; });
+}
+function charactersOf(room) {
+  if (!room.characters || typeof room.characters !== 'object') room.characters = {};
+  return room.characters;
 }
 function sgnNum(n) { n = parseInt(n, 10) || 0; return (n >= 0 ? '+' : '') + n; }
 function cleanMonsterFields(b) {
@@ -321,7 +351,7 @@ function handleWs(conn, msg) {
         id: id, name: cleanRoomName(msg.name), system: cleanText(msg.system || 'D&D 5e', 20), gmId: conn.user.id, gmName: conn.user.name,
         isOpen: msg.isOpen !== false, inviteCode: crypto.randomBytes(3).toString('hex').toUpperCase(),
         members: [{ id: conn.user.id, name: conn.user.name, role: 'gm', online: false }],
-        log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, customMonsters: [], createdAt: now(), updatedAt: now()
+        log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, characters: {}, customMonsters: [], createdAt: now(), updatedAt: now()
       };
       rooms.set(id, room);
       joinRoom(conn, id);
@@ -353,20 +383,46 @@ function handleWs(conn, msg) {
     case 'combat_add': {
       const ctx = ensureRoomMember(conn, conn.roomId);
       const name = cleanText(msg.name, 40); if (!name) return;
+      const heroId = cleanText(msg.heroId || '', 64);
+      if (ctx.member.role !== 'gm' && !heroId) { conn.send({ type: 'error', message: 'Только мастер может добавлять монстров и бойцов; вы можете добавить своего героя.' }); return; }
+      let ownHero = null;
+      if (heroId) {
+        if (!/^[a-zA-Z0-9_-]{3,64}$/.test(heroId)) { conn.send({ type: 'error', message: 'Некорректный герой.' }); return; }
+        ownHero = db.characters.find(function (c) { return c.id === heroId && c.userId === ctx.member.id; }) || null;
+        if (ctx.member.role !== 'gm' && !ownHero) { conn.send({ type: 'error', message: 'Можно добавить только своего сохранённого героя.' }); return; }
+        if (ctx.room.combat.some(function (x) { return x.heroId === heroId; })) { conn.send({ type: 'error', message: 'Этот герой уже добавлен в бой.' }); return; }
+        const chars0 = charactersOf(ctx.room);
+        if (chars0[heroId] && chars0[heroId].ownerId !== ctx.member.id && ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Этот герой уже принадлежит другому игроку.' }); return; }
+      }
       const hp = Math.max(1, Math.min(999, parseInt(msg.hp, 10) || 10));
       const init = parseInt(msg.init, 10);
       const acN = parseInt(msg.ac, 10);
       const ac = isFinite(acN) && acN > 0 ? Math.max(1, Math.min(40, acN)) : null;
       const imN = parseInt(msg.initMod, 10);
       const initMod = isFinite(imN) ? Math.max(-10, Math.min(20, imN)) : 0;
-      ctx.room.combat.push({ id: uid('c'), name: name, hp: hp, maxHp: hp, ac: ac, initMod: initMod, init: isFinite(init) ? init : null, active: false });
-      if (ctx.room.combat.length === 1 && ctx.room.turn === null) ctx.room.turn = ctx.room.combat[0].id;
-      addLog(ctx.room, 'system', conn.user.name + ' добавляет в бой: ' + name + ' (HP ' + hp + ').', conn.user.name);
+      const combatant = { id: uid('c'), name: name, hp: hp, maxHp: hp, ac: ac, initMod: initMod, init: isFinite(init) ? init : null, active: false };
+      if (heroId) {
+        const chars = charactersOf(ctx.room);
+        const heroName = cleanText(msg.heroName || (ownHero && ownHero.name) || name, 40) || name;
+        if (!chars[heroId]) {
+          chars[heroId] = { id: heroId, name: heroName, ownerId: ctx.member.id, ownerName: ctx.member.name, cls: cleanText(msg.heroCls || (ownHero && ownHero.cls) || '', 40), level: parseInt(msg.heroLevel, 10) || parseInt(ownHero && ownHero.level, 10) || 1 };
+          if (!ctx.room.inventories || typeof ctx.room.inventories !== 'object') ctx.room.inventories = {};
+          if (!Array.isArray(ctx.room.inventories[heroId])) {
+            ctx.room.inventories[heroId] = starterInventory();
+            addLog(ctx.room, 'system', heroName + ' получает начальное снаряжение (' + ctx.room.inventories[heroId].length + ' предм.).', ctx.member.name);
+          }
+        }
+        combatant.heroId = heroId; combatant.ownerId = ctx.member.id;
+      }
+      ctx.room.combat.push(combatant);
+      if (ctx.room.combat.length === 1 && ctx.room.turn === null) ctx.room.turn = combatant.id;
+      addLog(ctx.room, 'system', conn.user.name + (heroId ? ' добавляет в бой своего героя: ' : ' добавляет в бой: ') + name + ' (HP ' + hp + (ac ? ', КД ' + ac : '') + ').', conn.user.name);
       broadcastRoom(ctx.room.id);
       break;
     }
     case 'combat_edit': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       const c = ctx.room.combat.find(function (x) { return x.id === msg.id; }); if (!c) return;
       const nm = cleanText(msg.name, 40); if (nm) c.name = nm;
       if (msg.maxHp != null) { const mh = Math.max(1, Math.min(999, parseInt(msg.maxHp, 10) || c.maxHp)); c.maxHp = mh; if (c.hp > mh) c.hp = mh; }
@@ -379,6 +435,7 @@ function handleWs(conn, msg) {
     }
     case 'combat_remove': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       ctx.room.combat = ctx.room.combat.filter(function (c) { return c.id !== msg.id; });
       if (ctx.room.turn === msg.id) ctx.room.turn = ctx.room.combat[0] ? ctx.room.combat[0].id : null;
       broadcastRoom(ctx.room.id);
@@ -386,6 +443,7 @@ function handleWs(conn, msg) {
     }
     case 'combat_damage': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       const c = ctx.room.combat.find(function (x) { return x.id === msg.id; }); if (!c) return;
       const dmg = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
       const wasAlive = c.hp > 0;
@@ -393,56 +451,87 @@ function handleWs(conn, msg) {
       addLog(ctx.room, 'combat', conn.user.name + ': ' + c.name + ' получает ' + dmg + ' урона (осталось HP ' + c.hp + ').', conn.user.name);
       if (wasAlive && c.hp === 0 && !c.looted) {
         c.looted = true;
-        const drop = grantLoot(ctx.room, conn.user.id, c.name);
-        if (drop) addLog(ctx.room, 'loot', conn.user.name + ' добивает ' + c.name + ' и получает добычу: ' + drop.name + ' (' + drop.rarity + ').', conn.user.name);
+        if (!c.heroId) {
+          const chars = charactersOf(ctx.room);
+          const by = msg.by ? ctx.room.combat.find(function (x) { return x.id === msg.by; }) : null;
+          const tc = (!by && ctx.room.turn) ? ctx.room.combat.find(function (x) { return x.id === ctx.room.turn; }) : null;
+          const attacker = (by && by.heroId) ? by : ((tc && tc.heroId) ? tc : null);
+          const killer = (attacker && chars[attacker.heroId]) ? attacker.heroId : null;
+          if (killer) {
+            const heroName = chars[killer].name;
+            const drop = grantLoot(ctx.room, killer, c.name);
+            if (drop) addLog(ctx.room, 'loot', heroName + ' добивает ' + c.name + ' и получает добычу: ' + drop.name + ' (' + drop.rarity + ').', heroName);
+            else addLog(ctx.room, 'system', 'Инвентарь ' + heroName + ' полон (36 клеток) — добыча потеряна.', heroName);
+          } else {
+            addLog(ctx.room, 'system', c.name + ' побеждён, но герой-победитель не выбран — добыча потеряна.', conn.user.name);
+          }
+        }
       }
       broadcastRoom(ctx.room.id);
       break;
     }
     case 'inventory_drop': {
       const ctx = ensureRoomMember(conn, conn.roomId);
-      const targetId = msg.userId ? String(msg.userId) : conn.user.id;
-      const targetMember = ctx.room.members.find(function (m) { return m.id === targetId; });
-      if (targetId !== conn.user.id) {
-        if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари игроков' }); return; }
-        if (!targetMember) { conn.send({ type: 'error', message: 'Игрок не найден' }); return; }
-      }
-      const before = invListOf(ctx.room, targetId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари персонажей' }); return; }
+      const hero = charactersOf(ctx.room)[String(msg.userId || '')];
+      if (!hero) { conn.send({ type: 'error', message: 'Персонаж не найден' }); return; }
+      const before = invListOf(ctx.room, hero.id);
       const after = before.filter(function (x) { return x.id !== msg.id; });
       if (after.length !== before.length) {
-        ctx.room.inventories[targetId] = after;
-        addLog(ctx.room, 'system', targetId !== conn.user.id ? conn.user.name + ' убирает предмет из инвентаря ' + (targetMember ? targetMember.name : 'игрока') + '.' : conn.user.name + ' выбрасывает предмет из инвентаря.', conn.user.name);
+        invNormSlots(after);
+        ctx.room.inventories[hero.id] = after;
+        addLog(ctx.room, 'system', conn.user.name + ' убирает предмет из инвентаря ' + hero.name + '.', conn.user.name);
         broadcastRoom(ctx.room.id);
       }
       break;
     }
     case 'inventory_give': {
       const ctx = ensureRoomMember(conn, conn.roomId);
-      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари игроков' }); return; }
-      const target = ctx.room.members.find(function (m) { return m.id === msg.userId; });
-      if (!target) { conn.send({ type: 'error', message: 'Игрок не найден' }); return; }
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари персонажей' }); return; }
+      const hero = charactersOf(ctx.room)[String(msg.userId || '')];
+      if (!hero) { conn.send({ type: 'error', message: 'Персонаж не найден' }); return; }
       const iname = cleanText(msg.name, 60);
       if (iname.length < 2) { conn.send({ type: 'error', message: 'Название предмета — минимум 2 символа.' }); return; }
-      const item = { id: uid('it'), name: iname, rarity: normRarity(msg.rarity), desc: cleanText(msg.desc || '', 200), from: 'Мастер', t: now() };
-      const list = invListOf(ctx.room, target.id);
-      list.push(item); if (list.length > 100) list.splice(0, list.length - 100);
-      addLog(ctx.room, 'loot', conn.user.name + ' выдаёт игроку ' + target.name + ' предмет: ' + item.name + ' (' + item.rarity + ').', conn.user.name);
+      const list = invListOf(ctx.room, hero.id);
+      invNormSlots(list);
+      const slot = nextFreeSlot(list);
+      if (slot < 0) { conn.send({ type: 'error', message: 'Инвентарь персонажа заполнен (36 клеток).' }); return; }
+      const item = { id: uid('it'), name: iname, rarity: normRarity(msg.rarity), desc: cleanText(msg.desc || '', 200), from: 'Мастер', t: now(), slot: slot };
+      list.push(item);
+      addLog(ctx.room, 'loot', conn.user.name + ' выдаёт персонажу ' + hero.name + ' предмет: ' + item.name + ' (' + item.rarity + ').', conn.user.name);
       broadcastRoom(ctx.room.id);
       break;
     }
     case 'inventory_edit': {
       const ctx = ensureRoomMember(conn, conn.roomId);
-      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари игроков' }); return; }
-      const target = ctx.room.members.find(function (m) { return m.id === msg.userId; });
-      if (!target) { conn.send({ type: 'error', message: 'Игрок не найден' }); return; }
-      const item = invListOf(ctx.room, target.id).find(function (x) { return x.id === msg.id; });
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари персонажей' }); return; }
+      const hero = charactersOf(ctx.room)[String(msg.userId || '')];
+      if (!hero) { conn.send({ type: 'error', message: 'Персонаж не найден' }); return; }
+      const item = invListOf(ctx.room, hero.id).find(function (x) { return x.id === msg.id; });
       if (!item) { conn.send({ type: 'error', message: 'Предмет не найден' }); return; }
       const iname = cleanText(msg.name, 60);
       if (iname.length < 2) { conn.send({ type: 'error', message: 'Название предмета — минимум 2 символа.' }); return; }
       item.name = iname;
       if (msg.rarity !== undefined) item.rarity = normRarity(msg.rarity);
       if (msg.desc !== undefined) item.desc = cleanText(msg.desc || '', 200);
-      addLog(ctx.room, 'loot', conn.user.name + ' меняет предмет в инвентаре ' + target.name + ': ' + item.name + ' (' + item.rarity + ').', conn.user.name);
+      addLog(ctx.room, 'loot', conn.user.name + ' меняет предмет в инвентаре ' + hero.name + ': ' + item.name + ' (' + item.rarity + ').', conn.user.name);
+      broadcastRoom(ctx.room.id);
+      break;
+    }
+    case 'inventory_move': {
+      const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может редактировать инвентари персонажей' }); return; }
+      const hero = charactersOf(ctx.room)[String(msg.userId || '')];
+      if (!hero) { conn.send({ type: 'error', message: 'Персонаж не найден' }); return; }
+      const list = invListOf(ctx.room, hero.id);
+      invNormSlots(list);
+      const item = list.find(function (x) { return x.id === msg.id; });
+      if (!item) { conn.send({ type: 'error', message: 'Предмет не найден' }); return; }
+      const slot = parseInt(msg.slot, 10);
+      if (!isFinite(slot) || slot < 0 || slot >= INV_SLOTS) return;
+      const other = list.find(function (x) { return x.id !== item.id && x.slot === slot; });
+      if (other) { other.slot = item.slot; item.slot = slot; } else { item.slot = slot; }
+      addLog(ctx.room, 'system', conn.user.name + ' перемещает предмет «' + item.name + '» в инвентаре ' + hero.name + '.', conn.user.name);
       broadcastRoom(ctx.room.id);
       break;
     }
@@ -479,6 +568,7 @@ function handleWs(conn, msg) {
     }
     case 'combat_heal': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       const c = ctx.room.combat.find(function (x) { return x.id === msg.id; }); if (!c) return;
       const amount = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
       c.hp = Math.min(c.maxHp, c.hp + amount);
@@ -488,6 +578,7 @@ function handleWs(conn, msg) {
     }
     case 'combat_init': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       const c = ctx.room.combat.find(function (x) { return x.id === msg.id; }); if (!c) return;
       const roll = 1 + Math.floor(Math.random() * 20);
       const imod = c.initMod || 0;
@@ -498,6 +589,7 @@ function handleWs(conn, msg) {
     }
     case 'combat_next': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       if (!ctx.room.combat.length) return;
       const ordered = ctx.room.combat.slice().sort(function (a, b) { return (b.init == null ? -1 : b.init) - (a.init == null ? -1 : a.init); });
       let idx = ordered.findIndex(function (x) { return x.id === ctx.room.turn; });
@@ -512,6 +604,7 @@ function handleWs(conn, msg) {
     }
     case 'combat_reset': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       ctx.room.combat = []; ctx.room.turn = null; ctx.room.round = 0;
       addLog(ctx.room, 'system', conn.user.name + ' завершает бой.', conn.user.name);
       broadcastRoom(ctx.room.id);
@@ -519,6 +612,7 @@ function handleWs(conn, msg) {
     }
     case 'notes': {
       const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может менять заметки мастера.' }); return; }
       ctx.room.notes = String(msg.notes || '').slice(0, 4000);
       addLog(ctx.room, 'system', conn.user.name + ' обновляет заметки мастера.', conn.user.name);
       broadcastRoom(ctx.room.id);

@@ -761,3 +761,84 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-relay-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 4px; }
 .cx-room-row.is-relay { border-color: rgba(44, 143, 138, 0.55); background: rgba(214, 240, 238, 0.55); }
 .cx-room-row .cx-pill { vertical-align: middle; }
+
+
+/* Игровой стол: инвентарь героев клетками 9×4 (как в Minecraft) */
+.cx-hero-inv { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; background: rgba(255,250,240,.35); }
+.cx-hero-inv + .cx-hero-inv { margin-top: 10px; }
+.cx-inv-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+.cx-slot { position: relative; aspect-ratio: 1 / 1; min-width: 0; border-radius: 6px; border: 1px solid var(--line); background: rgba(255,250,240,.55); display: flex; align-items: center; justify-content: center; padding: 2px; overflow: hidden; }
+.cx-slot.is-empty { border-style: dashed; background: rgba(255,250,240,.22); }
+.cx-slot[data-item] { border-color: rgba(192,130,42,.55); background: linear-gradient(180deg, rgba(255,248,232,.95), rgba(240,220,180,.75)); cursor: default; }
+.cx-inv-grid.is-editable .cx-slot[data-item] { cursor: grab; }
+.cx-slot.r-uncommon { border-color: #2c8f8a; background: linear-gradient(180deg, rgba(214,240,238,.9), rgba(180,220,216,.7)); }
+.cx-slot.r-rare { border-color: #2f5fa8; background: linear-gradient(180deg, rgba(214,228,250,.92), rgba(184,206,240,.72)); }
+.cx-slot.r-veryrare { border-color: #7a3fa8; background: linear-gradient(180deg, rgba(232,214,250,.92), rgba(210,186,240,.72)); }
+.cx-slot.r-legendary { border-color: #c0822a; background: linear-gradient(180deg, rgba(255,236,196,.95), rgba(240,206,140,.8)); }
+.cx-slot.r-artifact { border-color: #8c2b1f; background: linear-gradient(180deg, rgba(250,220,210,.95), rgba(236,188,170,.8)); }
+.cx-slot-name { font-size: 0.6rem; line-height: 1.12; font-weight: 700; text-align: center; color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; hyphens: auto; pointer-events: none; }
+.cx-slot-acts { position: absolute; top: 0; right: 0; display: flex; gap: 1px; opacity: .94; }
+.cx-slot-btn { border: 0; background: rgba(26,20,16,.78); color: #fff8e8; width: 16px; height: 16px; line-height: 1; border-radius: 0 0 0 5px; font-size: 0.64rem; padding: 0; cursor: pointer; display: grid; place-items: center; }
+.cx-slot-btn:last-child { border-radius: 0 5px 0 5px; }
+.cx-slot-btn.danger { background: rgba(140,43,31,.9); }
+.cx-slot-btn:hover { filter: brightness(1.15); }
+.cx-slot.is-over { outline: 2px solid var(--gold); outline-offset: 1px; }
+.cx-slot.is-dragging { opacity: .45; }
+.cx-inv-grid:not(.is-editable) .cx-slot[data-item]:hover { filter: brightness(1.04); }
+.cx-inv-search { margin: 6px 0 10px; }
+.cx-inv-search .cx-pick-row { padding: 6px 8px; }
+#inventory-card .cx-hero-inv .cx-gm-inv-head { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .cx-inv-grid { gap: 3px; }
+  .cx-slot-name { font-size: 0.52rem; -webkit-line-clamp: 2; }
+  .cx-slot-btn { width: 14px; height: 14px; font-size: 0.58rem; }
+}
+
+
+/* Игровой стол: форма «свой герой вручную» — без наложений на узких колонках */
+.cx-manual-hero { margin-top: 2px; }
+.cx-hero-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin-top: 8px; align-items: end; }
+.cx-hero-form .cx-field { min-width: 0; }
+.cx-hero-form .cx-field > span { font-size: 0.62rem; letter-spacing: 0.07em; line-height: 1.2; overflow-wrap: anywhere; }
+.cx-hero-form .cx-field input { padding: 8px 9px; font-size: 0.88rem; }
+.cx-hero-form .cx-btn { grid-column: 1 / -1; justify-self: start; white-space: nowrap; border-radius: 12px; padding: 9px 14px; }
+@media (max-width: 520px) {
+  .cx-hero-form { grid-template-columns: 1fr 1fr; }
+  .cx-hero-form .cx-field:first-child { grid-column: 1 / -1; }
+  .cx-hero-form .cx-btn { justify-self: stretch; white-space: normal; text-align: center; border-radius: 12px; }
+}
+@media (max-width: 330px) {
+  .cx-hero-form { grid-template-columns: 1fr; }
+  .cx-hero-form .cx-field:first-child { grid-column: auto; }
+}
+
+/* Игровой стол: герои — нажатие открывает инвентарь (как в Stalcraft) */
+.cx-hero-list { display: grid; gap: 8px; }
+.cx-hero-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,250,240,.68); color: var(--ink); font: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.cx-hero-row:hover { border-color: var(--gold); box-shadow: 0 4px 12px rgba(192,130,42,.16); transform: translateY(-1px); }
+.cx-hero-ava { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(180deg, #f3c988, #d59a45); border: 1px solid #b0782a; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 1rem; color: #2a1a0c; }
+.cx-hero-meta { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.cx-hero-meta strong { font-weight: 700; font-size: 0.94rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-hero-meta small { color: var(--muted); font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-hero-right { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
+.cx-hero-open { font-size: 0.74rem; font-weight: 800; color: #9a6420; white-space: nowrap; }
+.cx-hero-link { appearance: none; border: 0; background: transparent; padding: 0; font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; text-decoration: underline dotted rgba(192,130,42,.7); text-underline-offset: 3px; }
+.cx-hero-link:hover { color: #8a5a16; }
+@media (max-width: 420px) { .cx-hero-open { display: none; } }
+
+/* Игровой стол: окно инвентаря героя (модалка в стиле Stalcraft) */
+.cx-inv-modal-backdrop { position: fixed; inset: 0; z-index: 1200; background: rgba(18, 12, 7, 0.66); display: flex; align-items: center; justify-content: center; padding: 14px; overflow-y: auto; }
+.cx-inv-modal { width: 100%; max-width: 720px; max-height: calc(100vh - 28px); overflow-y: auto; background: var(--paper, #f8eeda); border: 1px solid var(--line, #c9b38c); border-radius: 16px; box-shadow: 0 24px 60px rgba(0,0,0,.45); padding: 16px 16px 18px; }
+.cx-inv-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.cx-inv-modal-head h3 { font-family: var(--display); font-size: 1.25rem; margin: 0; line-height: 1.15; }
+.cx-inv-modal-head p { margin: 2px 0 0; }
+.cx-inv-modal-body .cx-inv-grid { margin-top: 0; }
+.cx-inv-modal-body .cx-inv-grid .cx-slot-name { font-size: 0.66rem; }
+.cx-inv-modal-body .cx-inv-search { margin: 6px 0 10px; }
+.cx-inv-modal-body .cx-inv-give-form { margin-top: 8px; }
+@media (max-width: 480px) {
+  .cx-inv-modal-backdrop { padding: 8px; align-items: flex-start; }
+  .cx-inv-modal { max-height: calc(100vh - 16px); padding: 12px 10px 14px; border-radius: 14px; }
+  .cx-inv-modal-head h3 { font-size: 1.08rem; }
+  .cx-inv-modal-body .cx-inv-grid .cx-slot-name { font-size: 0.5rem; }
+}

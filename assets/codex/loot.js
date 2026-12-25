@@ -43,5 +43,24 @@
     return { name: last.name, rarity: last.rarity, desc: last.desc || '' };
   }
 
-  return { items: ITEMS, weights: WEIGHTS, roll: roll };
+  // Начальное снаряжение героя (выдаётся при первом добавлении персонажа в бой).
+  var STARTING_KIT = [
+    { name: 'Длинный меч', rarity: 'обычный', desc: '1к8 рубящего урона; универсальное (1к10).' },
+    { name: 'Кожаный доспех', rarity: 'обычный', desc: 'Лёгкий доспех: КД 11 + модификатор Ловкости.' },
+    { name: 'Щит', rarity: 'обычный', desc: '+2 к КД (требуется одна свободная рука).' },
+    { name: 'Кинжал', rarity: 'обычный', desc: '1к4 колющего урона; фехтовальное, лёгкое, метательное (20/60 футов).' },
+    { name: 'Короткий лук', rarity: 'обычный', desc: '1к6 колющего урона; боеприпас (80/320 футов), двуручное.' },
+    { name: 'Стрелы (20)', rarity: 'обычный', desc: 'Колчан с 20 стрелами для короткого или длинного лука.' },
+    { name: 'Зелье лечения', rarity: 'обычный', desc: 'Восстанавливает 2к4+2 хитов.' },
+    { name: 'Рюкзак', rarity: 'обычный', desc: 'Вместительный походный рюкзак искателя приключений.' },
+    { name: 'Факел', rarity: 'обычный', desc: 'Горит 1 час и освещает 20 футов вокруг.' },
+    { name: 'Верёвка (50 футов)', rarity: 'обычный', desc: 'Пеньковая верёвка длиной 50 футов.' },
+    { name: 'Спальник', rarity: 'обычный', desc: 'Тёплый спальник для ночёвок под открытым небом.' },
+    { name: 'Рационы (1 день)', rarity: 'обычный', desc: 'Сухие пайки на одного героя на день.' }
+  ];
+  function startingKit() {
+    return STARTING_KIT.map(function (it) { return { name: it.name, rarity: it.rarity, desc: it.desc || '' }; });
+  }
+
+  return { items: ITEMS, weights: WEIGHTS, roll: roll, startingKit: startingKit, STARTING_KIT: STARTING_KIT };
 });
