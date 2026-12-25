@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const CXLoot = require(path.join(__dirname, 'assets', 'codex', 'loot.js'));
+const CXRules = require(path.join(__dirname, 'assets', 'codex', 'rules.js'));
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 3000);
@@ -404,6 +405,9 @@ function handleWs(conn, msg) {
       if (heroId) {
         const chars = charactersOf(ctx.room);
         const heroName = cleanText(msg.heroName || (ownHero && ownHero.name) || name, 40) || name;
+        const hSkills = CXRules.splitList(ownHero && ownHero.skills ? ownHero.skills : (msg.heroSkills || ''));
+        const hSpells = CXRules.splitList(ownHero && ownHero.spells ? ownHero.spells : (msg.heroSpells || ''));
+        const hAbil = CXRules.normAbilities(ownHero && ownHero.abilities ? ownHero.abilities : (msg.heroAbilities || null));
         if (!chars[heroId]) {
           chars[heroId] = { id: heroId, name: heroName, ownerId: ctx.member.id, ownerName: ctx.member.name, cls: cleanText(msg.heroCls || (ownHero && ownHero.cls) || '', 40), level: parseInt(msg.heroLevel, 10) || parseInt(ownHero && ownHero.level, 10) || 1 };
           if (!ctx.room.inventories || typeof ctx.room.inventories !== 'object') ctx.room.inventories = {};
@@ -412,6 +416,7 @@ function handleWs(conn, msg) {
             addLog(ctx.room, 'system', heroName + ' получает начальное снаряжение (' + ctx.room.inventories[heroId].length + ' предм.).', ctx.member.name);
           }
         }
+        chars[heroId].abilities = hAbil; chars[heroId].skills = hSkills; chars[heroId].spells = hSpells;
         combatant.heroId = heroId; combatant.ownerId = ctx.member.id;
       }
       ctx.room.combat.push(combatant);
@@ -445,10 +450,12 @@ function handleWs(conn, msg) {
       const ctx = ensureRoomMember(conn, conn.roomId);
       if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       const c = ctx.room.combat.find(function (x) { return x.id === msg.id; }); if (!c) return;
-      const dmg = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
+      let dmg = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
+      let blocked = 0;
+      if (c.heroId && dmg > 0) { const blk = CXRules.heroBlock(ctx.room, c.heroId); if (blk > 0) { blocked = Math.min(blk, dmg); dmg = Math.max(0, dmg - blocked); } }
       const wasAlive = c.hp > 0;
       c.hp = Math.max(0, c.hp - dmg);
-      addLog(ctx.room, 'combat', conn.user.name + ': ' + c.name + ' получает ' + dmg + ' урона (осталось HP ' + c.hp + ').', conn.user.name);
+      addLog(ctx.room, 'combat', conn.user.name + ': ' + c.name + ' получает ' + dmg + ' урона' + (blocked ? ' (блок поглотил ' + blocked + ')' : '') + ' (осталось HP ' + c.hp + ').', conn.user.name);
       if (wasAlive && c.hp === 0 && !c.looted) {
         c.looted = true;
         if (!c.heroId) {
@@ -532,6 +539,21 @@ function handleWs(conn, msg) {
       const other = list.find(function (x) { return x.id !== item.id && x.slot === slot; });
       if (other) { other.slot = item.slot; item.slot = slot; } else { item.slot = slot; }
       addLog(ctx.room, 'system', conn.user.name + ' перемещает предмет «' + item.name + '» в инвентаре ' + hero.name + '.', conn.user.name);
+      broadcastRoom(ctx.room.id);
+      break;
+    }
+    case 'hero_action': {
+      const ctx = ensureRoomMember(conn, conn.roomId);
+      const res = CXRules.useHeroAction(ctx.room, { id: ctx.member.id, role: ctx.member.role, name: conn.user.name }, msg);
+      if (res && res.error) { conn.send({ type: 'error', message: res.error }); return; }
+      (res.logs || []).forEach(function (l) { addLog(ctx.room, l.kind || 'combat', l.text, l.by || conn.user.name); });
+      if (res.kill) {
+        const chars = charactersOf(ctx.room);
+        const hName = (chars[res.kill.heroId] && chars[res.kill.heroId].name) || res.kill.heroName;
+        const drop = grantLoot(ctx.room, res.kill.heroId, res.kill.monsterName);
+        if (drop) addLog(ctx.room, 'loot', hName + ' добивает ' + res.kill.monsterName + ' и получает добычу: ' + drop.name + ' (' + drop.rarity + ').', hName);
+        else addLog(ctx.room, 'system', 'Инвентарь ' + hName + ' полон (36 клеток) — добыча потеряна.', hName);
+      }
       broadcastRoom(ctx.room.id);
       break;
     }

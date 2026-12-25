@@ -3,7 +3,7 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, editingCombatId: null, monsterEditId: null, monsterQuery: '', combatDraft: { name: '', hp: '10', ac: '', initMod: '0', init: '' }, invGive: { heroId: '', query: '', name: '', rarity: 'обычный', desc: '' }, combatAttacker: '', heroDraft: { name: '', cls: '', level: '1', hp: '10', ac: '' }, invModalHeroId: null, share: null, shareJson: '', relay: null, relayRole: '', relayStatus: '', relayRooms: [], relayWatch: null, relayWatchStatus: '', relayName: 'Онлайн-кампания', relayNote: '' };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, editingCombatId: null, monsterEditId: null, monsterQuery: '', combatDraft: { name: '', hp: '10', ac: '', initMod: '0', init: '' }, invGive: { heroId: '', query: '', name: '', rarity: 'обычный', desc: '' }, combatAttacker: '', heroDraft: { name: '', cls: '', level: '1', hp: '10', ac: '', skills: '', spells: '' }, invModalHeroId: null, actionHeroId: null, actionTargetId: null, share: null, shareJson: '', relay: null, relayRole: '', relayStatus: '', relayRooms: [], relayWatch: null, relayWatchStatus: '', relayName: 'Онлайн-кампания', relayNote: '' };
   var lobby = $('#game-lobby'), roomView = $('#game-room');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -630,7 +630,8 @@
     var cells = slots.map(function (it, idx) {
       var attrs = ' data-slot="' + idx + '" data-hero="' + esc(heroId) + '"';
       if (!it) return '<div class="cx-slot is-empty"' + attrs + ' aria-label="Пустая клетка ' + (idx + 1) + '"></div>';
-      var tip = it.name + ' · ' + (it.rarity || 'предмет') + (it.from ? ' · ' + it.from : '') + (it.desc ? ' · ' + it.desc : '');
+      var isum = (window.CXRules && typeof window.CXRules.itemSummary === 'function') ? window.CXRules.itemSummary(it) : '';
+      var tip = it.name + ' · ' + (it.rarity || 'предмет') + (it.from ? ' · ' + it.from : '') + (it.desc ? ' · ' + it.desc : '') + (isum ? ' · ' + isum : '');
       return '<div class="cx-slot ' + invRarityClass(it.rarity) + '"' + attrs + ' data-item="' + esc(it.id) + '" title="' + esc(tip) + '"' + (editable ? ' draggable="true"' : '') + '>' +
         '<span class="cx-slot-name">' + esc(it.name) + '</span>' +
         (editable ? '<span class="cx-slot-acts"><button type="button" class="cx-slot-btn" data-inv-edit="' + esc(it.id) + '" data-inv-user="' + esc(heroId) + '" title="Переименовать">✎</button><button type="button" class="cx-slot-btn danger" data-inv-drop="' + esc(it.id) + '" data-inv-user="' + esc(heroId) + '" title="Убрать предмет">×</button></span>' : '') +
@@ -736,7 +737,7 @@
     var myInvHtml = myChars.length ? myChars.map(function (ch) { return charCardHtml(ch, false); }).join('') : '<p class="cx-hint" style="margin:0">' + (isGm ? 'Добавьте своего героя в бой — он получит стартовый набор из 12 предметов и инвентарь на 36 клеток (9×4).' : 'Добавьте своего героя в бой (карточка «Мой герой» слева) — он получит стартовый набор из 12 предметов и инвентарь на 36 клеток (9×4).') + '</p>';
     var allInvHtml = charList.length ? charList.map(function (ch) { return charCardHtml(ch, false); }).join('') : '<p class="cx-hint" style="margin:0">В комнате пока нет героев с инвентарём. Как только герой появится в бою, у него будет стартовый набор из 12 предметов и 36 клеток.</p>';
     var canManualHero = !!(state.localMode || state.p2p || state.relay);
-    var hd = state.heroDraft || (state.heroDraft = { name: '', cls: '', level: '1', hp: '10', ac: '' });
+    var hd = state.heroDraft || (state.heroDraft = { name: '', cls: '', level: '1', hp: '10', ac: '', skills: '', spells: '' });
     var manualHeroHtml = canManualHero ? '<div class="cx-manual-hero"><hr style="border:0;border-top:1px dashed var(--line);margin:10px 0">' +
       '<p class="cx-mini-title" style="margin:0 0 6px">Или свой герой вручную</p>' +
       '<form class="cx-hero-form" id="manual-hero-form" novalidate>' +
@@ -745,6 +746,8 @@
         '<label class="cx-field"><span>Ур.</span><input type="number" name="level" min="1" max="20" value="' + esc(hd.level || '1') + '"></label>' +
         '<label class="cx-field"><span>HP</span><input type="number" name="hp" min="1" max="999" value="' + esc(hd.hp || '10') + '"></label>' +
         '<label class="cx-field"><span>КД</span><input type="number" name="ac" min="1" max="40" placeholder="—" value="' + esc(hd.ac || '') + '"></label>' +
+        '<label class="cx-field cx-field-wide"><span>Навыки (через запятую)</span><input type="text" name="skills" maxlength="600" placeholder="Атлетика, Восприятие" value="' + esc(hd.skills || '') + '" autocomplete="off"></label>' +
+        '<label class="cx-field cx-field-wide"><span>Заклинания (через запятую)</span><input type="text" name="spells" maxlength="600" placeholder="Огненный снаряд, Лечение ран" value="' + esc(hd.spells || '') + '" autocomplete="off"></label>' +
         '<button type="submit" class="cx-btn cx-btn-dark cx-btn-sm">Добавить героя в бой</button>' +
       '</form><p class="cx-hint" style="margin:6px 0 0">Свой герой получает стартовый набор и инвентарь на 36 клеток; его инвентарь видят все.</p></div>'
       : '<p class="cx-hint" style="margin:8px 0 0">Нет сохранённых героев? <a href="characters.html">Создайте героя</a> — он появится в списке.</p>';
@@ -764,7 +767,9 @@
       var mlist = (room.inventories && Array.isArray(room.inventories[invModalHeroId])) ? room.inventories[invModalHeroId] : [];
       var mOwn = mch.ownerId === meId;
       var mOwner = mOwn ? 'мой герой' : (mch.ownerName || 'игрок');
-      var mBody = '';
+      var mp = (window.CXRules && mch) ? window.CXRules.heroPassives(room, mch.id) : null;
+      var mpHtml = mp ? '<div class="cx-passive-chips"><span class="cx-pill">Блок урона: ' + (mp.block || 0) + '</span><span class="cx-pill">Атака (аксессуары): ' + (mp.atk ? '+' : '') + (mp.atk || 0) + '</span><span class="cx-pill">Урон (аксессуары): ' + (mp.dmg ? '+' : '') + (mp.dmg || 0) + '</span></div>' : '';
+      var mBody = mpHtml;
       if (isGm) mBody += '<p class="cx-hint" style="margin:0 0 8px">Перетаскивайте предметы между клетками (9×4), ✎ — переименовать, × — убрать. Когда заняты все 36 клеток, добыча и выдача не помещаются.</p>';
       else if (mOwn) mBody += '<p class="cx-hint" style="margin:0 0 8px">Ваш герой. Инвентарь на 36 клеток; предметы выдаёт мастер.</p>';
       else mBody += '<p class="cx-hint" style="margin:0 0 8px">Инвентарь другого героя — только просмотр.</p>';
@@ -835,6 +840,56 @@
       gmMonHtml +
       '<div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="next-turn" ' + (room.combat.length ? '' : 'disabled') + '>Следующий ход →</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="reset-combat" ' + (room.combat.length ? '' : 'disabled') + '>Сбросить бой</button></div>') :
       '<p class="cx-hint" style="margin:8px 0 0">Монстров, урон, лечение, инициативу и ходы меняет только мастер. Вы можете добавить в бой своего героя (карточка «Мой герой» слева).</p>';
+    var actionCardHtml = '';
+    var R0 = window.CXRules;
+    if (!R0) {
+      actionCardHtml = '<section class="cx-paper cx-game-card" id="hero-actions-card"><h3>Действия героя</h3><p class="cx-hint" style="margin:0">Правила боя не загрузились — обновите страницу (файл assets/codex/rules.js).</p></section>';
+    } else {
+      var actionHeroes = (room.combat || []).filter(function (c) {
+        if (!c.heroId || c.hp <= 0) return false;
+        var ch = chars[c.heroId]; if (!ch) return false;
+        return isGm || ch.ownerId === meId;
+      });
+      var aliveMonsters = (room.combat || []).filter(function (c) { return !c.heroId && c.hp > 0; });
+      if (!actionHeroes.length) {
+        actionCardHtml = '<section class="cx-paper cx-game-card" id="hero-actions-card"><h3>Действия героя</h3><p class="cx-hint" style="margin:0">' + (isGm ? 'В бою нет героев с HP больше 0.' : 'Добавьте своего героя в бой (карточка «Мой герой» слева) — здесь появятся его предметы, навыки и заклинания, броски атаки по выбранному монстру и пассивные бонусы.') + '</p></section>';
+      } else {
+        var actHero = actionHeroes.filter(function (c) { return c.id === state.actionHeroId; })[0];
+        if (!actHero) { actHero = actionHeroes[0]; state.actionHeroId = actHero.id; }
+        var actMonster = aliveMonsters.filter(function (c) { return c.id === state.actionTargetId; })[0];
+        if (!actMonster) { actMonster = aliveMonsters[0] || null; state.actionTargetId = actMonster ? actMonster.id : null; }
+        var aHero = chars[actHero.heroId];
+        var aInv = (room.inventories && Array.isArray(room.inventories[actHero.heroId])) ? room.inventories[actHero.heroId].slice().sort(function (a, b) { return (a.slot || 0) - (b.slot || 0); }) : [];
+        var aSkills = Array.isArray(aHero.skills) ? aHero.skills : R0.splitList(aHero.skills || '');
+        var aSpells = Array.isArray(aHero.spells) ? aHero.spells : R0.splitList(aHero.spells || '');
+        var aPass = R0.heroPassives(room, actHero.heroId);
+        var noTarget = !actMonster;
+        var actHeroOpts = actionHeroes.map(function (c) { var ch = chars[c.heroId]; return '<option value="' + esc(c.id) + '"' + (c.id === actHero.id ? ' selected' : '') + '>' + esc(ch.name || c.name) + ' · HP ' + c.hp + '/' + c.maxHp + (ch.ownerId === meId ? ' · мой герой' : (ch.ownerName ? ' · ' + esc(ch.ownerName) : '')) + '</option>'; }).join('');
+        var actTargetOpts = aliveMonsters.length ? aliveMonsters.map(function (c) { return '<option value="' + esc(c.id) + '"' + (actMonster && c.id === actMonster.id ? ' selected' : '') + '>' + esc(c.name) + ' · HP ' + c.hp + '/' + c.maxHp + (c.ac ? ' · КД ' + esc(c.ac) : '') + '</option>'; }).join('') : '<option value="">Нет живых монстров</option>';
+        var itemRows = aInv.length ? aInv.map(function (it) {
+          var p = R0.itemProfile(it);
+          var btnLabel = p.active === 'attack' ? 'Атаковать' : (p.active === 'heal' ? 'Использовать' : (p.active === 'spell' ? 'Сотворить' : ''));
+          var disabled = (p.active === 'attack' || p.active === 'spell') && noTarget;
+          return '<li class="cx-action-row"><div class="cx-action-info"><strong>' + esc(it.name) + '</strong> <small>' + esc(p.summary) + '</small></div>' + (p.active ? '<button type="button" class="cx-btn cx-btn-primary cx-btn-sm cx-action-btn" data-hero-action="item" data-hitem="' + esc(it.id) + '"' + (disabled ? ' disabled' : '') + '>' + btnLabel + '</button>' : '<span class="cx-pill">пассивно</span>') + '</li>';
+        }).join('') : '<li class="cx-empty" style="padding:10px">Инвентарь пуст.</li>';
+        var skillRows = aSkills.length ? aSkills.map(function (sk) {
+          var sp = R0.skillProfile(aHero, sk);
+          return '<li class="cx-action-row"><div class="cx-action-info"><strong>' + esc(sk) + '</strong> <small>' + esc(sp.summary) + '</small></div><button type="button" class="cx-btn cx-btn-primary cx-btn-sm cx-action-btn" data-hero-action="skill" data-hname="' + esc(sk) + '"' + ((sp.heal || !noTarget) ? '' : ' disabled') + '>' + (sp.heal ? 'Лечить' : 'Бросить') + '</button></li>';
+        }).join('') : '<li class="cx-empty" style="padding:10px">Навыки не указаны (их можно задать в конструкторе героя или в форме «свой герой вручную»).</li>';
+        var spellRows = aSpells.length ? aSpells.map(function (spn) {
+          var spf = R0.spellProfile(aHero, spn);
+          return '<li class="cx-action-row"><div class="cx-action-info"><strong>' + esc(spn) + '</strong> <small>' + esc(spf.summary) + '</small></div><button type="button" class="cx-btn cx-btn-primary cx-btn-sm cx-action-btn" data-hero-action="spell" data-hname="' + esc(spn) + '"' + ((spf.heal || !noTarget) ? '' : ' disabled') + '>' + (spf.heal ? 'Лечить' : 'Сотворить') + '</button></li>';
+        }).join('') : '<li class="cx-empty" style="padding:10px">Заклинания не указаны (их можно задать в конструкторе героя или в форме «свой герой вручную»).</li>';
+        actionCardHtml = '<section class="cx-paper cx-game-card" id="hero-actions-card"><h3>Действия героя <span class="cx-pill">d20 · урон</span></h3>' +
+          '<div class="cx-action-selects"><label class="cx-field"><span>Герой</span><select id="action-hero">' + actHeroOpts + '</select></label><label class="cx-field"><span>Враг (монстр)</span><select id="action-target"' + (noTarget ? ' disabled' : '') + '>' + actTargetOpts + '</select></label></div>' +
+          '<div class="cx-passive-chips"><span class="cx-pill">Блок урона: ' + (aPass.block || 0) + '</span><span class="cx-pill">Атака (аксессуары): ' + (aPass.atk ? '+' : '') + (aPass.atk || 0) + '</span><span class="cx-pill">Урон (аксессуары): ' + (aPass.dmg ? '+' : '') + (aPass.dmg || 0) + '</span><span class="cx-pill">HP ' + actHero.hp + ' / ' + actHero.maxHp + '</span></div>' +
+          (noTarget ? '<p class="cx-hint" style="margin:6px 0 0">Нет живых монстров: атаки недоступны, но лечение и пассивные бонусы работают. Попросите мастера добавить врага в бой.</p>' : '') +
+          '<div class="cx-action-group"><h4 class="cx-mini-title">Предметы <span class="cx-hint" style="font-weight:600">(пассивные бонусы и активные действия)</span></h4><ul class="cx-action-list">' + itemRows + '</ul></div>' +
+          '<div class="cx-action-group"><h4 class="cx-mini-title">Навыки</h4><ul class="cx-action-list">' + skillRows + '</ul></div>' +
+          '<div class="cx-action-group"><h4 class="cx-mini-title">Заклинания</h4><ul class="cx-action-list">' + spellRows + '</ul></div>' +
+          '<p class="cx-hint" style="margin:8px 0 0">Выберите врага и нажмите кнопку: движок бросит d20 + бонусы против КД, при попадании бросит урон и уменьшит HP монстра; результат появится в журнале.</p></section>';
+      }
+    }
     var wsPillClass = isRelay ? ((state.relayStatus === 'online') ? 'cx-pill-teal' : 'cx-pill-gold') : ((isP2P || state.wsOpen) ? 'cx-pill-teal' : 'cx-pill-red');
     var wsPillTitle = isRelay
       ? (isRelayHost ? 'Онлайн-релей: вы мастер комнаты; её видят все посетители сайта в «Открытых комнатах», пока эта страница открыта.' : 'Онлайн-стол через интернет: связь через публичные релеи (работает при любом NAT).')
@@ -866,6 +921,7 @@
             '<ul class="cx-combat-list" id="combat-list">' + combatHtml + '</ul>' +
             combatTools +
           '</section>' +
+          actionCardHtml +
           '<section class="cx-paper cx-game-card"><h3>Кубики</h3><div class="cx-dice-inline" role="group" aria-label="Быстрые броски">' + [4, 6, 8, 10, 12, 20, 100].map(function (d) { return '<button type="button" data-roll="1d' + d + '">d' + d + '</button>'; }).join('') + '</div><form id="dice-form" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><input type="text" class="cx-input" id="dice-expr" placeholder="Своя формула: 2d6+3" maxlength="20" style="flex:1 1 150px;text-transform:lowercase" aria-label="Формула броска"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Бросить</button></form></section>' +
           '<section class="cx-paper cx-game-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
         '</div>' +
@@ -914,6 +970,20 @@
     $$('[data-inv-close-btn]').forEach(function (b) { b.addEventListener('click', function () { state.invModalHeroId = null; renderRoom(); }); });
     var invBackdrop = $('#inv-modal');
     if (invBackdrop) invBackdrop.addEventListener('click', function (e) { if (e.target === invBackdrop) { state.invModalHeroId = null; renderRoom(); } });
+    var actionHeroSel = $('#action-hero');
+    if (actionHeroSel) actionHeroSel.addEventListener('change', function () { state.actionHeroId = actionHeroSel.value; renderRoom(); });
+    var actionTargetSel = $('#action-target');
+    if (actionTargetSel) actionTargetSel.addEventListener('change', function () { state.actionTargetId = actionTargetSel.value; renderRoom(); });
+    $$('[data-hero-action]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var src = b.getAttribute('data-hero-action');
+        var payload = { type: 'hero_action', attacker: state.actionHeroId, source: src };
+        if (state.actionTargetId) payload.target = state.actionTargetId;
+        if (src === 'item') payload.itemId = b.getAttribute('data-hitem'); else payload.name = b.getAttribute('data-hname');
+        send(payload);
+        toast('Кости брошены — результат в журнале.');
+      });
+    });
     $$('[data-inv-drop]').forEach(function (b) { b.addEventListener('click', function () { var iu = b.getAttribute('data-inv-user') || undefined; send({ type: 'inventory_drop', id: b.getAttribute('data-inv-drop'), userId: iu }); toast(iu ? 'Предмет убран из инвентаря персонажа' : 'Предмет выброшен из инвентаря'); }); });
     $$('[data-inv-edit]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1139,12 +1209,12 @@
     if (addHero) addHero.addEventListener('click', function () {
       var id = $('#hero-pick').value; var h = state.heroes.filter(function (x) { return x.id === id; })[0]; if (!h) { toast('Сначала создайте героя'); return; }
       if ((room.combat || []).some(function (c) { return c.heroId === h.id; })) { toast('Этот герой уже в бою'); return; }
-      send({ type: 'combat_add', name: h.name + ' (' + h.cls + (h.subclass ? ', ' + h.subclass : '') + ')', heroId: h.id, heroName: h.name, heroCls: h.cls + (h.subclass ? ', ' + h.subclass : ''), heroLevel: h.level, hp: heroHpVal(h), ac: parseInt(h.ac, 10) || undefined, initMod: 0, init: null });
+      send({ type: 'combat_add', name: h.name + ' (' + h.cls + (h.subclass ? ', ' + h.subclass : '') + ')', heroId: h.id, heroName: h.name, heroCls: h.cls + (h.subclass ? ', ' + h.subclass : ''), heroLevel: h.level, heroSkills: h.skills || '', heroSpells: h.spells || '', heroAbilities: h.abilities || null, hp: heroHpVal(h), ac: parseInt(h.ac, 10) || undefined, initMod: 0, init: null });
       toast('Герой добавлен в бой. Инициативу бросит мастер кнопкой d20.');
     });
     var manualHeroForm = $('#manual-hero-form');
     if (manualHeroForm) {
-      var syncHeroDraft = function () { state.heroDraft = { name: manualHeroForm.elements.name.value, cls: manualHeroForm.elements.cls.value, level: manualHeroForm.elements.level.value, hp: manualHeroForm.elements.hp.value, ac: manualHeroForm.elements.ac.value }; };
+      var syncHeroDraft = function () { state.heroDraft = { name: manualHeroForm.elements.name.value, cls: manualHeroForm.elements.cls.value, level: manualHeroForm.elements.level.value, hp: manualHeroForm.elements.hp.value, ac: manualHeroForm.elements.ac.value, skills: manualHeroForm.elements.skills ? manualHeroForm.elements.skills.value : '', spells: manualHeroForm.elements.spells ? manualHeroForm.elements.spells.value : '' }; };
       manualHeroForm.addEventListener('input', syncHeroDraft);
       manualHeroForm.addEventListener('change', syncHeroDraft);
       manualHeroForm.addEventListener('submit', function (e) {
@@ -1156,8 +1226,8 @@
         var hpV = Math.max(1, Math.min(999, parseInt(manualHeroForm.elements.hp.value, 10) || 10));
         var acV = parseInt(manualHeroForm.elements.ac.value, 10);
         var hid = 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        send({ type: 'combat_add', name: nm + (cls ? ' (' + cls + ')' : ''), heroId: hid, heroName: nm, heroCls: cls, heroLevel: lvl, hp: hpV, ac: isFinite(acV) && acV > 0 ? acV : undefined, initMod: 0, init: null });
-        state.heroDraft = { name: '', cls: '', level: '1', hp: '10', ac: '' };
+        send({ type: 'combat_add', name: nm + (cls ? ' (' + cls + ')' : ''), heroId: hid, heroName: nm, heroCls: cls, heroLevel: lvl, heroSkills: (manualHeroForm.elements.skills ? manualHeroForm.elements.skills.value : '').trim(), heroSpells: (manualHeroForm.elements.spells ? manualHeroForm.elements.spells.value : '').trim(), hp: hpV, ac: isFinite(acV) && acV > 0 ? acV : undefined, initMod: 0, init: null });
+        state.heroDraft = { name: '', cls: '', level: '1', hp: '10', ac: '', skills: '', spells: '' };
         toast('Герой добавлен в бой. Он получил начальное снаряжение.');
       });
     }

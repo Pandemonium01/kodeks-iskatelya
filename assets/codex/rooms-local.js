@@ -328,6 +328,11 @@
                     addLog(room3, 'system', heroName + ' получает начальное снаряжение (' + room3.inventories[heroId].length + ' предм.).', member.name);
                   }
                 }
+                if (window.CXRules) {
+                  chars[heroId].abilities = window.CXRules.normAbilities(msg.heroAbilities || null);
+                  chars[heroId].skills = window.CXRules.splitList(msg.heroSkills || '');
+                  chars[heroId].spells = window.CXRules.splitList(msg.heroSpells || '');
+                }
                 ncombat.heroId = heroId; ncombat.ownerId = member.id;
               }
               room3.combat.push(ncombat);
@@ -351,9 +356,11 @@
               var c = (room3.combat || []).filter(function (x) { return x.id === msg.id; })[0]; if (!c) break;
               var amount = Math.max(0, Math.min(999, parseInt(msg.amount, 10) || 0));
               if (msg.type === 'combat_damage') {
+                var blocked = 0;
+                if (c.heroId && amount > 0 && window.CXRules) { var blk = window.CXRules.heroBlock(room3, c.heroId); if (blk > 0) { blocked = Math.min(blk, amount); amount = Math.max(0, amount - blocked); } }
                 var wasAlive = c.hp > 0;
                 c.hp = Math.max(0, c.hp - amount);
-                addLog(room3, 'combat', me.name + ': ' + c.name + ' получает ' + amount + ' урона (осталось HP ' + c.hp + ').', me.name);
+                addLog(room3, 'combat', me.name + ': ' + c.name + ' получает ' + amount + ' урона' + (blocked ? ' (блок поглотил ' + blocked + ')' : '') + ' (осталось HP ' + c.hp + ').', me.name);
                 if (wasAlive && c.hp === 0 && !c.looted) {
                   c.looted = true;
                   if (!c.heroId) {
@@ -447,6 +454,18 @@
               var mOther = mList.filter(function (x) { return x.id !== mItem.id && x.slot === mSlot; })[0];
               if (mOther) { mOther.slot = mItem.slot; mItem.slot = mSlot; } else { mItem.slot = mSlot; }
               addLog(room3, 'system', me.name + ' перемещает предмет «' + mItem.name + '» в инвентаре ' + mh.name + '.', me.name);
+            } else if (msg.type === 'hero_action') {
+              if (!window.CXRules) { out.push({ type: 'error', message: 'Правила боя не загрузились — обновите страницу.' }); break; }
+              var lres = window.CXRules.useHeroAction(room3, { id: member.id, role: member.role, name: member.name }, msg);
+              if (lres && lres.error) { out.push({ type: 'error', message: lres.error }); break; }
+              (lres.logs || []).forEach(function (l) { addLog(room3, l.kind || 'combat', l.text, l.by || me.name); });
+              if (lres.kill) {
+                var lchars = charactersOf(room3);
+                var lhName = (lchars[lres.kill.heroId] && lchars[lres.kill.heroId].name) || lres.kill.heroName;
+                var ldrop = grantLoot(room3, lres.kill.heroId, lres.kill.monsterName);
+                if (ldrop) addLog(room3, 'loot', lhName + ' добивает ' + lres.kill.monsterName + ' и получает добычу: ' + ldrop.name + ' (' + ldrop.rarity + ').', lhName);
+                else addLog(room3, 'system', 'Инвентарь ' + lhName + ' полон (36 клеток) — добыча потеряна.', lhName);
+              }
             } else if (msg.type === 'monster_save') {
               if (member.role !== 'gm') { out.push({ type: 'error', message: 'Только мастер может создавать и менять монстров' }); break; }
               var cm = cleanMonsterFields(msg);
