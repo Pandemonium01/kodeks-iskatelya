@@ -3,7 +3,7 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, share: null, shareJson: '' };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, editingCombatId: null, monsterEditId: null, monsterQuery: '', combatDraft: { name: '', hp: '10', ac: '', initMod: '0', init: '' }, invGive: { userId: '', item: '', name: '', rarity: 'обычный', desc: '' }, share: null, shareJson: '' };
   var lobby = $('#game-lobby'), roomView = $('#game-room');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -420,6 +420,62 @@
     });
   }
 
+  // ---------- Инвентарь (мастер правит инвентари игроков), каталог монстров и свои монстры ----------
+  function invRarityPill(r) {
+    if (r === 'легендарный' || r === 'артефакт') return 'cx-pill-gold';
+    if (r === 'очень редкий') return 'cx-pill-custom';
+    if (r === 'редкий') return 'cx-pill-teal';
+    return '';
+  }
+  var INV_RARITY_LIST = ['обычный', 'необычный', 'редкий', 'очень редкий', 'легендарный', 'артефакт'];
+  function invItemHtml(it, isGmView, userId) {
+    return '<li class="cx-inv-item"><div><strong>' + esc(it.name) + '</strong> <span class="cx-pill ' + invRarityPill(it.rarity) + '">' + esc(it.rarity || 'предмет') + '</span>' +
+      (it.from ? '<small class="cx-hint">добыча: ' + esc(it.from) + '</small>' : '') + (it.desc ? '<small class="cx-hint">' + esc(it.desc) + '</small>' : '') +
+      '</div><span class="cx-inv-acts">' +
+      (isGmView ? '<button type="button" class="cx-mini-btn" data-inv-edit="' + esc(it.id) + '" data-inv-user="' + esc(userId) + '" title="Изменить название">✎</button>' : '') +
+      '<button type="button" class="cx-mini-btn danger" data-inv-drop="' + esc(it.id) + '"' + (isGmView ? ' data-inv-user="' + esc(userId) + '"' : '') + ' title="' + (isGmView ? 'Убрать предмет' : 'Выбросить предмет') + '">×</button></span></li>';
+  }
+  function monsterCatalog() { return Array.isArray(window.CODEX_MONSTERS) ? window.CODEX_MONSTERS : []; }
+  function monsterResultsHtml(room) {
+    var q = String(state.monsterQuery || '').trim().toLowerCase();
+    var customs = (room.customMonsters || []);
+    var html = '';
+    if (customs.length) {
+      html += '<div class="cx-monster-group"><div class="cx-hint" style="margin:0 0 4px">Свои монстры (' + customs.length + ')</div>' + customs.map(function (m) {
+        return '<button type="button" class="cx-pick-row" data-pick-custom="' + esc(m.id) + '"><span class="cx-pick-main"><strong>' + esc(m.name) + '</strong><small>свой монстр · HP ' + (m.hp || 10) + ' · КД ' + (m.ac || '—') + ' · иниц. ' + sgn(m.initMod || 0) + '</small></span><span class="cx-pick-act">Выбрать</span></button>';
+      }).join('') + '</div>';
+    }
+    var all = monsterCatalog();
+    if (!all.length) { html += '<p class="cx-hint" style="margin:0">Каталог монстров не загрузился — обновите страницу.</p>'; return html; }
+    var terms = q.split(/\s+/).filter(Boolean), list = [];
+    if (terms.length) {
+      for (var i = 0; i < all.length; i++) {
+        var m = all[i]; var hay = String(m.n || '').toLowerCase(); var ok = true;
+        for (var k = 0; k < terms.length; k++) { if (hay.indexOf(terms[k]) < 0) { ok = false; break; } }
+        if (ok) { list.push(m); if (list.length >= 40) break; }
+      }
+    }
+    if (!terms.length) {
+      html += '<p class="cx-hint" style="margin:0">Введите название монстра (например, «гоблин» или «дракон») — появятся подходящие из каталога (' + all.length.toLocaleString('ru-RU') + ' монстров).</p>';
+    } else if (!list.length) {
+      html += '<p class="cx-hint" style="margin:0">В каталоге ничего не найдено — измените запрос или создайте своего монстра.</p>';
+    } else {
+      html += '<div class="cx-monster-group"><div class="cx-hint" style="margin:0 0 4px">Каталог: ' + (list.length >= 40 ? 'первые 40' : list.length) + ' — уточните запрос, если нужно больше</div>' + list.map(function (m) {
+        return '<button type="button" class="cx-pick-row" data-pick-monster="' + esc(m.n) + '"><span class="cx-pick-main"><strong>' + esc(m.n) + '</strong><small>ОП ' + esc(m.cr || '—') + (m.t ? ' · ' + esc(m.t) : '') + ' · HP ' + m.hp + ' · КД ' + m.ac + ' · иниц. ' + sgn(m.dm || 0) + (m.hb ? ' · Homebrew' : (m.pack ? ' · Кастом' : '')) + (m.src ? ' · ' + esc(m.src) : '') + '</small></span><span class="cx-pick-act">Выбрать</span></button>';
+      }).join('') + '</div>';
+    }
+    return html;
+  }
+  function combatEditFormHtml(c, room) {
+    return '<li class="cx-combat-item' + (room.turn === c.id ? ' is-turn' : '') + '"><form class="cx-combat-edit" data-combat-edit-form="' + esc(c.id) + '" novalidate>' +
+      '<label class="cx-field"><span>Имя</span><input type="text" name="name" maxlength="40" value="' + esc(c.name) + '"></label>' +
+      '<label class="cx-field"><span>HP</span><input type="number" name="hp" min="0" max="999" value="' + c.hp + '"></label>' +
+      '<label class="cx-field"><span>Макс. HP</span><input type="number" name="maxHp" min="1" max="999" value="' + c.maxHp + '"></label>' +
+      '<label class="cx-field"><span>КД</span><input type="number" name="ac" min="1" max="40" placeholder="—" value="' + (c.ac != null ? esc(c.ac) : '') + '"></label>' +
+      '<label class="cx-field"><span>Иниц. мод.</span><input type="number" name="initMod" min="-10" max="20" value="' + (c.initMod || 0) + '"></label>' +
+      '<div class="cx-form-foot" style="grid-column:1/-1"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Сохранить</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" data-combat-cancel="1">Отмена</button></div></form></li>';
+  }
+
   // ---------- Комната ----------
   function renderRoom() {
     var room = state.room; if (!room) return;
@@ -433,15 +489,17 @@
     var roomFull = room.members.length >= maxMem;
     var turnItem = room.combat.filter(function (c) { return c.id === room.turn; })[0];
     var combatHtml = room.combat.length ? room.combat.map(function (c) {
+      if (state.editingCombatId === c.id) return combatEditFormHtml(c, room);
       var pct = Math.round(c.hp / c.maxHp * 100);
       return '<li class="cx-combat-item' + (room.turn === c.id ? ' is-turn' : '') + '">' +
-        '<div class="cx-combat-head"><strong>' + esc(c.name) + (room.turn === c.id ? ' <span class="cx-pill cx-pill-gold">ход</span>' : '') + '</strong><span class="cx-combat-init">иниц. ' + (c.init == null ? '—' : c.init) + '</span></div>' +
+        '<div class="cx-combat-head"><strong>' + esc(c.name) + (room.turn === c.id ? ' <span class="cx-pill cx-pill-gold">ход</span>' : '') + '</strong><span class="cx-combat-init">иниц. ' + (c.init == null ? '—' : esc(c.init)) + '</span></div>' +
         '<div class="cx-hpbar"><i class="' + (pct <= 35 ? 'low' : '') + '" style="width:' + Math.max(0, pct) + '%"></i></div>' +
-        '<div class="cx-combat-sub"><span>HP ' + c.hp + ' / ' + c.maxHp + '</span><span class="cx-mini-actions">' +
-          '<button type="button" class="cx-mini-btn" data-cact="dmg" data-cid="' + c.id + '">− урон</button>' +
-          '<button type="button" class="cx-mini-btn" data-cact="heal" data-cid="' + c.id + '">+ лечение</button>' +
-          '<button type="button" class="cx-mini-btn" data-cact="init" data-cid="' + c.id + '">d20 иниц.</button>' +
-          '<button type="button" class="cx-mini-btn danger" data-cact="remove" data-cid="' + c.id + '">×</button>' +
+        '<div class="cx-combat-sub"><span>HP ' + c.hp + ' / ' + c.maxHp + (c.ac ? ' · КД ' + esc(c.ac) : '') + (c.initMod ? ' · иниц. ' + sgn(c.initMod) : '') + '</span><span class="cx-mini-actions">' +
+          '<button type="button" class="cx-mini-btn" data-cact="dmg" data-cid="' + esc(c.id) + '">− урон</button>' +
+          '<button type="button" class="cx-mini-btn" data-cact="heal" data-cid="' + esc(c.id) + '">+ лечение</button>' +
+          '<button type="button" class="cx-mini-btn" data-cact="init" data-cid="' + esc(c.id) + '">d20 иниц.</button>' +
+          '<button type="button" class="cx-mini-btn" data-cact="edit" data-cid="' + esc(c.id) + '" title="Изменить характеристики">✎</button>' +
+          '<button type="button" class="cx-mini-btn danger" data-cact="remove" data-cid="' + esc(c.id) + '">×</button>' +
         '</span></div></li>';
     }).join('') : '<li class="cx-empty" style="padding:14px 6px">Бой ещё не начат. Добавьте героев и монстров ниже.</li>';
 
@@ -455,17 +513,61 @@
 
     var heroOpts = state.heroes.length ? state.heroes.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' · ' + esc(h.cls) + (h.subclass ? ' (' + esc(h.subclass) + ')' : '') + ' · ' + h.level + ' ур. (HP ' + h.hp + ', AC ' + h.ac + ')</option>'; }).join('') : '<option value="">Нет сохранённых героев</option>';
     var myInv = (room.inventories && meId && Array.isArray(room.inventories[meId])) ? room.inventories[meId] : [];
-    function invRarityPill(r) {
-      if (r === 'легендарный' || r === 'артефакт') return 'cx-pill-gold';
-      if (r === 'очень редкий') return 'cx-pill-custom';
-      if (r === 'редкий') return 'cx-pill-teal';
-      return '';
+    var invHtml = myInv.length ? ('<ul class="cx-inventory-list">' + myInv.slice().reverse().map(function (it) { return invItemHtml(it, false, meId); }).join('') + '</ul>') : '<p class="cx-hint" style="margin:0">Пока пусто. Добейте противника в бою — нанесите последний урон, когда его HP падает до 0, — и получите предмет.</p>';
+    var gmInvCard = '';
+    if (isGm) {
+      var invPlayers = room.members.filter(function (m) { return m.role !== 'gm'; });
+      var gmInvBody;
+      if (!invPlayers.length) gmInvBody = '<p class="cx-hint" style="margin:0">В комнате пока нет игроков — как только они присоединятся, здесь можно будет выдавать, менять и убирать их предметы.</p>';
+      else {
+        gmInvBody = '<div class="cx-gm-inv-list">' + invPlayers.map(function (pm) {
+          var plist = (room.inventories && Array.isArray(room.inventories[pm.id])) ? room.inventories[pm.id] : [];
+          return '<div class="cx-gm-inv-player"><div class="cx-gm-inv-head"><strong>' + esc(pm.name) + '</strong> <span class="cx-pill">' + plist.length + '</span></div>' +
+            (plist.length ? '<ul class="cx-inventory-list">' + plist.slice().reverse().map(function (it) { return invItemHtml(it, true, pm.id); }).join('') + '</ul>' : '<p class="cx-hint" style="margin:0">Инвентарь пуст.</p>') + '</div>';
+        }).join('') + '</div>';
+        var ig = state.invGive || (state.invGive = { userId: '', item: '', name: '', rarity: 'обычный', desc: '' });
+        if (!ig.userId || !invPlayers.some(function (m) { return m.id === ig.userId; })) ig.userId = invPlayers[0].id;
+        var lootItems = (window.CXLoot && Array.isArray(window.CXLoot.items)) ? window.CXLoot.items : [];
+        var igUserOpts = invPlayers.map(function (m) { return '<option value="' + esc(m.id) + '"' + (ig.userId === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('');
+        var igItemOpts = '<option value="">— Свой предмет —</option>' + lootItems.map(function (it, idx) { var v = 'loot:' + idx; return '<option value="' + v + '"' + (ig.item === v ? ' selected' : '') + '>' + esc(it.name) + ' (' + esc(it.rarity) + ')</option>'; }).join('');
+        var igRarOpts = INV_RARITY_LIST.map(function (r) { return '<option value="' + r + '"' + ((ig.rarity || 'обычный') === r ? ' selected' : '') + '>' + r + '</option>'; }).join('');
+        gmInvBody += '<hr style="border:0;border-top:1px solid var(--line-2);margin:14px 0">' +
+          '<h4 class="cx-mini-title">Выдать предмет игроку</h4>' +
+          '<form class="cx-inv-give-form" id="inv-give-form" novalidate>' +
+            '<label class="cx-field"><span>Игрок</span><select name="user" id="inv-give-user">' + igUserOpts + '</select></label>' +
+            '<label class="cx-field"><span>Из набора</span><select name="item" id="inv-give-item">' + igItemOpts + '</select></label>' +
+            '<label class="cx-field"><span>Название</span><input type="text" name="name" id="inv-give-name" maxlength="60" value="' + esc(ig.name || '') + '" placeholder="Например, Клинок луны" autocomplete="off"></label>' +
+            '<label class="cx-field"><span>Редкость</span><select name="rarity" id="inv-give-rarity">' + igRarOpts + '</select></label>' +
+            '<label class="cx-field"><span>Описание</span><input type="text" name="desc" id="inv-give-desc" maxlength="200" value="' + esc(ig.desc || '') + '" placeholder="Необязательно" autocomplete="off"></label>' +
+            '<button type="submit" class="cx-btn cx-btn-primary cx-btn-sm" id="inv-give-btn">Выдать</button>' +
+          '</form>' +
+          '<p class="cx-hint" style="margin:6px 0 0">Мастер может выдавать предметы игрокам, переименовывать их (✎) и убирать (×) — изменения сразу видны всем.</p>';
+      }
+      gmInvCard = '<section class="cx-paper cx-game-card" id="gm-inventory-card"><h3>Инвентари игроков <span class="cx-pill cx-pill-gold">мастер</span></h3>' + gmInvBody + '</section>';
     }
-    var invHtml = myInv.length ? ('<ul class="cx-inventory-list">' + myInv.slice().reverse().map(function (it) {
-      return '<li class="cx-inv-item"><div><strong>' + esc(it.name) + '</strong> <span class="cx-pill ' + invRarityPill(it.rarity) + '">' + esc(it.rarity || 'предмет') + '</span>' +
-        (it.from ? '<small class="cx-hint">добыча: ' + esc(it.from) + '</small>' : '') + (it.desc ? '<small class="cx-hint">' + esc(it.desc) + '</small>' : '') +
-        '</div><button type="button" class="cx-mini-btn danger" data-inv-drop="' + esc(it.id) + '" title="Выбросить предмет">×</button></li>';
-    }).join('') + '</ul>') : '<p class="cx-hint" style="margin:0">Пока пусто. Добейте противника в бою — нанесите последний урон, когда его HP падает до 0, — и получите предмет.</p>';
+    var draft = state.combatDraft || (state.combatDraft = { name: '', hp: '10', ac: '', initMod: '0', init: '' });
+    var gmMonHtml = '';
+    if (isGm) {
+      var cmons = Array.isArray(room.customMonsters) ? room.customMonsters : [];
+      var edMon = cmons.filter(function (x) { return x.id === state.monsterEditId; })[0] || null;
+      var dm = edMon || { name: '', hp: 10, ac: '', initMod: 0 };
+      gmMonHtml = '<div class="cx-custom-mons" id="custom-monsters">' +
+        '<h4 class="cx-mini-title">Свои монстры <span class="cx-hint">(создаёт и меняет мастер; видны всем в списке выбора)</span></h4>' +
+        (cmons.length ? '<ul class="cx-custom-monster-list">' + cmons.map(function (m) {
+          return '<li class="cx-custom-monster"><div><strong>' + esc(m.name) + '</strong> <span class="cx-hint">HP ' + (m.hp || 10) + (m.ac ? ' · КД ' + m.ac : '') + ' · иниц. ' + sgn(m.initMod || 0) + '</span></div><span class="cx-mini-actions">' +
+            '<button type="button" class="cx-mini-btn" data-monster-to-combat="' + esc(m.id) + '">В бой</button>' +
+            '<button type="button" class="cx-mini-btn" data-monster-edit="' + esc(m.id) + '" title="Изменить характеристики">✎</button>' +
+            '<button type="button" class="cx-mini-btn danger" data-monster-del="' + esc(m.id) + '" title="Удалить монстра">×</button></span></li>';
+        }).join('') + '</ul>' : '<p class="cx-hint" style="margin:0 0 6px">Своих монстров пока нет — создайте ниже, и они появятся в списке выбора у всех участников.</p>') +
+        '<form class="cx-add-row" id="monster-form" novalidate>' +
+          '<label class="cx-field"><span>Имя монстра</span><input type="text" name="name" maxlength="40" value="' + esc(dm.name || '') + '" placeholder="Например, Вождь орков" autocomplete="off"></label>' +
+          '<label class="cx-field"><span>HP</span><input type="number" name="hp" min="1" max="999" value="' + (dm.hp || 10) + '"></label>' +
+          '<label class="cx-field"><span>КД</span><input type="number" name="ac" min="1" max="40" placeholder="—" value="' + (dm.ac != null ? esc(dm.ac) : '') + '"></label>' +
+          '<label class="cx-field"><span>Иниц. мод.</span><input type="number" name="initMod" min="-10" max="20" value="' + (dm.initMod || 0) + '"></label>' +
+          '<button type="submit" class="cx-btn cx-btn-dark cx-btn-sm">' + (edMon ? 'Сохранить изменения' : 'Создать монстра') + '</button>' +
+          (edMon ? '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="monster-edit-cancel">Отмена</button>' : '') +
+        '</form></div>';
+    }
 
     roomView.innerHTML =
       '<div class="cx-paper cx-room-title">' +
@@ -477,20 +579,26 @@
         '<div class="cx-game-col">' +
           '<section class="cx-paper cx-game-card"><h3>Участники <span class="cx-pill">' + room.members.length + ' / ' + maxMem + '</span>' + (roomFull ? ' <span class="cx-pill cx-pill-red">заполнена</span>' : '') + '</h3><ul class="cx-member-list">' + membersHtml + '</ul>' + (isGm ? '<p class="cx-hint" style="margin:8px 0 0">' + (roomFull ? 'Комната заполнена: ' + maxMem + ' человек — это максимум (мастер и ' + (maxMem - 1) + ' игроков).' : 'В комнате может быть до ' + maxMem + ' человек: мастер и ' + (maxMem - 1) + ' игроков.') + '</p>' : '') + '</section>' +
           '<section class="cx-paper cx-game-card"><h3>Мой герой</h3><div class="cx-field"><span>Выберите из сохранённых</span><select id="hero-pick">' + heroOpts + '</select></div><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="add-my-hero" ' + (state.heroes.length ? '' : 'disabled') + '>Добавить в бой</button><a class="cx-btn cx-btn-ghost cx-btn-sm" href="characters.html">Создать героя</a></div><p class="cx-hint" style="margin:8px 0 0">Герой появится в списке инициативы с вашими HP. Инициативу можно бросить кнопкой «d20 иниц.».</p></section>' +
-          '<section class="cx-paper cx-game-card" id="inventory-card"><h3>Инвентарь <span class="cx-pill">' + myInv.length + '</span></h3>' + invHtml + '</section>' +
+          '<section class="cx-paper cx-game-card" id="inventory-card"><h3>' + (isGm ? 'Мой инвентарь' : 'Инвентарь') + ' <span class="cx-pill">' + myInv.length + '</span></h3>' + invHtml + '</section>' + gmInvCard +
           '<section class="cx-paper cx-game-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников</span></div></section>' +
         '</div>' +
         '<div class="cx-game-col cx-game-main">' +
           '<section class="cx-paper cx-game-card"><h3>Бой и инициатива ' + (turnItem ? '<span class="cx-pill cx-pill-gold">Раунд ' + (room.round || 1) + ' · ход: ' + esc(turnItem.name) + '</span>' : '') + '</h3>' +
             '<ul class="cx-combat-list" id="combat-list">' + combatHtml + '</ul>' +
-            '<form class="cx-add-row" id="combat-add-form" novalidate><label class="cx-field"><span>Имя</span><input type="text" name="name" maxlength="40" placeholder="Гоблин-лучник" autocomplete="off"></label><label class="cx-field"><span>HP</span><input type="number" name="hp" min="1" max="999" value="10"></label><label class="cx-field"><span>Иниц.</span><input type="number" name="init" min="-10" max="50" placeholder="—"></label><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Добавить</button></form>' +
+            '<div class="cx-monster-pick">' +
+              '<label class="cx-field"><span>Монстр из каталога или своих</span><input type="search" class="cx-input" id="monster-search" placeholder="Поиск по каталогу: гоблин, дракон, скелет…" autocomplete="off" value="' + esc(state.monsterQuery || '') + '"></label>' +
+              '<div class="cx-pick-list cx-monster-results" id="monster-results">' + monsterResultsHtml(room) + '</div>' +
+              '<p class="cx-hint" style="margin:4px 0 0">Нажмите «Выбрать» — имя, HP, КД и модификатор инициативы подставятся в форму ниже; их можно поправить перед добавлением в бой.</p>' +
+            '</div>' +
+            '<form class="cx-add-row" id="combat-add-form" novalidate><label class="cx-field"><span>Имя</span><input type="text" name="name" maxlength="40" placeholder="Гоблин-лучник" autocomplete="off" value="' + esc(draft.name || '') + '"></label><label class="cx-field"><span>HP</span><input type="number" name="hp" min="1" max="999" value="' + esc(draft.hp || '10') + '"></label><label class="cx-field"><span>КД</span><input type="number" name="ac" min="1" max="40" placeholder="—" value="' + esc(draft.ac || '') + '"></label><label class="cx-field"><span>Иниц. мод.</span><input type="number" name="initMod" min="-10" max="20" value="' + esc(draft.initMod || '0') + '"></label><label class="cx-field"><span>Иниц.</span><input type="number" name="init" min="-10" max="50" placeholder="—" value="' + esc(draft.init || '') + '"></label><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Добавить в бой</button></form>' +
+            gmMonHtml +
             '<div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="next-turn" ' + (room.combat.length ? '' : 'disabled') + '>Следующий ход →</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="reset-combat" ' + (room.combat.length ? '' : 'disabled') + '>Сбросить бой</button></div>' +
           '</section>' +
           '<section class="cx-paper cx-game-card"><h3>Кубики</h3><div class="cx-dice-inline" role="group" aria-label="Быстрые броски">' + [4, 6, 8, 10, 12, 20, 100].map(function (d) { return '<button type="button" data-roll="1d' + d + '">d' + d + '</button>'; }).join('') + '</div><form id="dice-form" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><input type="text" class="cx-input" id="dice-expr" placeholder="Своя формула: 2d6+3" maxlength="20" style="flex:1 1 150px;text-transform:lowercase" aria-label="Формула броска"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Бросить</button></form></section>' +
           '<section class="cx-paper cx-game-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
         '</div>' +
         '<div class="cx-game-col">' +
-          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу. Добейте врага (последний урон) — предмет упадёт в ваш инвентарь.</p></section>' +
+          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение, заметки и чат видны всем сразу. Добейте врага (последний урон) — предмет упадёт в ваш инвентарь. Мастер выбирает монстров из каталога, создаёт своих и меняет характеристики бойцов (✎), а также правит инвентари игроков.</p></section>' +
           '<section class="cx-paper cx-game-card"><h3>Быстрые правила</h3><ul class="cx-related-grid" style="grid-template-columns:1fr;list-style:none;padding:0;margin:0"><li class="cx-related-item">Атака: d20 + бонус атаки против AC<small>Например, +5 против AC 13 — успех на 8+</small></li><li class="cx-related-item">Урон: кость оружия + модификатор<small>Крит на 20 удваивает кости урона</small></li><li class="cx-related-item">Спасбросок: d20 + модификатор против СЛ<small>СЛ = 8 + мастерство + характеристика</small></li></ul></section>' +
         '</div>' +
       '</div>';
@@ -529,28 +637,151 @@
       renderLobby();
     });
     $$('[data-kick]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('Исключить игрока из комнаты?')) send({ type: 'kick', userId: b.getAttribute('data-kick') }); }); });
-    $$('[data-inv-drop]').forEach(function (b) { b.addEventListener('click', function () { send({ type: 'inventory_drop', id: b.getAttribute('data-inv-drop') }); toast('Предмет выброшен из инвентаря'); }); });
+    $$('[data-inv-drop]').forEach(function (b) { b.addEventListener('click', function () { var iu = b.getAttribute('data-inv-user') || undefined; send({ type: 'inventory_drop', id: b.getAttribute('data-inv-drop'), userId: iu }); toast(iu ? 'Предмет убран из инвентаря игрока' : 'Предмет выброшен из инвентаря'); }); });
+    $$('[data-inv-edit]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var iu = b.getAttribute('data-inv-user'), iid = b.getAttribute('data-inv-edit');
+        var list = (room.inventories && Array.isArray(room.inventories[iu])) ? room.inventories[iu] : [];
+        var it = list.filter(function (x) { return x.id === iid; })[0];
+        var nv = prompt('Новое название предмета:', it ? it.name : '');
+        if (nv == null) return;
+        nv = nv.trim();
+        if (nv.length < 2) { toast('Название — минимум 2 символа'); return; }
+        send({ type: 'inventory_edit', userId: iu, id: iid, name: nv });
+        toast('Предмет изменён');
+      });
+    });
+    var giveForm = $('#inv-give-form');
+    if (giveForm) {
+      var ig = state.invGive || (state.invGive = { userId: '', item: '', name: '', rarity: 'обычный', desc: '' });
+      var giItem = giveForm.elements.namedItem('item');
+      var syncGive = function () { ig.userId = giveForm.elements.namedItem('user').value; ig.item = giItem.value; ig.name = giveForm.elements.namedItem('name').value; ig.rarity = giveForm.elements.namedItem('rarity').value; ig.desc = giveForm.elements.namedItem('desc').value; };
+      giveForm.addEventListener('input', syncGive);
+      giveForm.addEventListener('change', function (e) {
+        if (e.target === giItem) {
+          var v = giItem.value;
+          if (v.indexOf('loot:') === 0) {
+            var itm = ((window.CXLoot && window.CXLoot.items) || [])[parseInt(v.slice(5), 10)];
+            if (itm) { giveForm.elements.name.value = itm.name; giveForm.elements.desc.value = itm.desc || ''; if (INV_RARITY_LIST.indexOf(itm.rarity) >= 0) giveForm.elements.rarity.value = itm.rarity; }
+          }
+        }
+        syncGive();
+      });
+      giveForm.addEventListener('submit', function (e) {
+        e.preventDefault(); syncGive();
+        var nm = (giveForm.elements.name.value || '').trim();
+        if (!ig.userId) { toast('Выберите игрока'); return; }
+        if (nm.length < 2) { toast('Название предмета — минимум 2 символа'); giveForm.elements.name.focus(); return; }
+        send({ type: 'inventory_give', userId: ig.userId, name: nm, rarity: giveForm.elements.rarity.value, desc: (giveForm.elements.desc.value || '').trim() });
+        state.invGive = { userId: ig.userId, item: '', name: '', rarity: 'обычный', desc: '' };
+        toast('Предмет выдан');
+      });
+    }
     $$('[data-cact]').forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-cid'), act = b.getAttribute('data-cact');
         if (act === 'remove') { send({ type: 'combat_remove', id: id }); return; }
         if (act === 'init') { send({ type: 'combat_init', id: id }); return; }
+        if (act === 'edit') { state.editingCombatId = id; renderRoom(); return; }
         var raw = prompt(act === 'dmg' ? 'Сколько урона?' : 'Сколько лечить HP?', '5');
         if (raw === null) return;
         var amount = parseInt(raw, 10); if (!isFinite(amount) || amount < 0) { toast('Введите число'); return; }
         send({ type: act === 'dmg' ? 'combat_damage' : 'combat_heal', id: id, amount: amount });
       });
     });
-    var addForm = $('#combat-add-form');
-    addForm.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var name = (addForm.elements.name.value || '').trim();
-      if (!name) { addForm.elements.name.focus(); return; }
-      var hp = parseInt(addForm.elements.hp.value, 10) || 10;
-      var init = addForm.elements.init.value === '' ? null : parseInt(addForm.elements.init.value, 10);
-      send({ type: 'combat_add', name: name, hp: hp, init: init });
-      addForm.elements.name.value = ''; addForm.elements.init.value = '';
+    var monsterSearch = $('#monster-search');
+    if (monsterSearch) {
+      var mst;
+      monsterSearch.addEventListener('input', function () {
+        clearTimeout(mst);
+        var val = monsterSearch.value;
+        mst = setTimeout(function () {
+          state.monsterQuery = val;
+          var res = $('#monster-results'); if (res) res.innerHTML = monsterResultsHtml(room);
+        }, 120);
+      });
+    }
+    var mRes = $('#monster-results');
+    if (mRes) {
+      mRes.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-pick-monster],[data-pick-custom]') : null;
+        if (!btn) return;
+        var formEl = $('#combat-add-form'); if (!formEl) return;
+        var mon = null;
+        if (btn.hasAttribute('data-pick-custom')) {
+          var cid = btn.getAttribute('data-pick-custom');
+          mon = (room.customMonsters || []).filter(function (x) { return x.id === cid; })[0] || null;
+          if (mon) { formEl.elements.name.value = mon.name; formEl.elements.hp.value = mon.hp || 10; formEl.elements.ac.value = (mon.ac != null ? mon.ac : ''); formEl.elements.initMod.value = mon.initMod || 0; formEl.elements.init.value = ''; }
+        } else {
+          var mname = btn.getAttribute('data-pick-monster');
+          mon = monsterCatalog().filter(function (x) { return x.n === mname; })[0] || null;
+          if (mon) { formEl.elements.name.value = mon.n; formEl.elements.hp.value = mon.hp; formEl.elements.ac.value = mon.ac; formEl.elements.initMod.value = mon.dm || 0; formEl.elements.init.value = ''; }
+        }
+        if (mon) {
+          state.combatDraft = { name: formEl.elements.name.value, hp: formEl.elements.hp.value, ac: formEl.elements.ac.value, initMod: formEl.elements.initMod.value, init: '' };
+          toast('Монстр выбран — проверьте характеристики и нажмите «Добавить в бой»');
+          if (formEl.scrollIntoView) formEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    }
+    $$('[data-combat-edit-form]').forEach(function (f) {
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var cid = f.getAttribute('data-combat-edit-form');
+        var nm = (f.elements.name.value || '').trim();
+        if (nm.length < 2) { toast('Имя бойца — минимум 2 символа'); return; }
+        send({ type: 'combat_edit', id: cid, name: nm, hp: f.elements.hp.value, maxHp: f.elements.maxHp.value, ac: f.elements.ac.value === '' ? '' : f.elements.ac.value, initMod: f.elements.initMod.value === '' ? 0 : f.elements.initMod.value });
+        state.editingCombatId = null;
+        toast('Характеристики бойца сохранены');
+      });
     });
+    $$('[data-combat-cancel]').forEach(function (b) { b.addEventListener('click', function () { state.editingCombatId = null; renderRoom(); }); });
+    var monForm = $('#monster-form');
+    if (monForm) {
+      monForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var nm = (monForm.elements.name.value || '').trim();
+        if (nm.length < 2) { toast('Название монстра — минимум 2 символа'); monForm.elements.name.focus(); return; }
+        var editing = state.monsterEditId || '';
+        send({ type: 'monster_save', id: editing || undefined, name: nm, hp: monForm.elements.hp.value, ac: monForm.elements.ac.value, initMod: monForm.elements.initMod.value });
+        state.monsterEditId = null;
+        toast(editing ? 'Монстр изменён' : 'Свой монстр создан');
+      });
+    }
+    var monCancel = $('#monster-edit-cancel');
+    if (monCancel) monCancel.addEventListener('click', function () { state.monsterEditId = null; renderRoom(); });
+    $$('[data-monster-edit]').forEach(function (b) { b.addEventListener('click', function () { state.monsterEditId = b.getAttribute('data-monster-edit'); renderRoom(); }); });
+    $$('[data-monster-del]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('Удалить своего монстра?')) send({ type: 'monster_delete', id: b.getAttribute('data-monster-del') }); }); });
+    $$('[data-monster-to-combat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-monster-to-combat');
+        var mon = (room.customMonsters || []).filter(function (x) { return x.id === id; })[0];
+        if (!mon) return;
+        send({ type: 'combat_add', name: mon.name, hp: mon.hp || 10, ac: mon.ac != null ? mon.ac : '', initMod: mon.initMod || 0, init: null });
+        toast('Монстр добавлен в бой');
+      });
+    });
+    var addForm = $('#combat-add-form');
+    if (addForm) {
+      var syncDraft = function () {
+        state.combatDraft = { name: addForm.elements.name.value, hp: addForm.elements.hp.value, ac: addForm.elements.ac.value, initMod: addForm.elements.initMod.value, init: addForm.elements.init.value };
+      };
+      addForm.addEventListener('input', syncDraft);
+      addForm.addEventListener('change', syncDraft);
+      addForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = (addForm.elements.name.value || '').trim();
+        if (!name) { addForm.elements.name.focus(); return; }
+        var hp = parseInt(addForm.elements.hp.value, 10) || 10;
+        var acRaw = (addForm.elements.ac.value || '').trim();
+        var ac = acRaw === '' ? undefined : parseInt(acRaw, 10) || undefined;
+        var initMod = addForm.elements.initMod.value === '' ? 0 : parseInt(addForm.elements.initMod.value, 10);
+        var init = addForm.elements.init.value === '' ? null : parseInt(addForm.elements.init.value, 10);
+        send({ type: 'combat_add', name: name, hp: hp, ac: ac, initMod: isFinite(initMod) ? initMod : 0, init: init });
+        state.combatDraft = { name: '', hp: '10', ac: '', initMod: '0', init: '' };
+        addForm.elements.name.value = ''; addForm.elements.init.value = ''; addForm.elements.ac.value = ''; addForm.elements.hp.value = '10'; addForm.elements.initMod.value = '0';
+      });
+    }
     var next = $('#next-turn'); if (next) next.addEventListener('click', function () { send({ type: 'combat_next' }); });
     var reset = $('#reset-combat'); if (reset) reset.addEventListener('click', function () { if (confirm('Завершить бой и очистить список?')) send({ type: 'combat_reset' }); });
     var diceForm = $('#dice-form');
@@ -561,7 +792,7 @@
     var addHero = $('#add-my-hero');
     if (addHero) addHero.addEventListener('click', function () {
       var id = $('#hero-pick').value; var h = state.heroes.filter(function (x) { return x.id === id; })[0]; if (!h) { toast('Сначала создайте героя'); return; }
-      send({ type: 'combat_add', name: h.name + ' (' + h.cls + (h.subclass ? ', ' + h.subclass : '') + ')', hp: heroHpVal(h), init: null });
+      send({ type: 'combat_add', name: h.name + ' (' + h.cls + (h.subclass ? ', ' + h.subclass : '') + ')', hp: heroHpVal(h), ac: parseInt(h.ac, 10) || undefined, initMod: 0, init: null });
       toast('Герой добавлен в бой. Бросьте ему инициативу кнопкой d20.');
     });
     var saveNotes = $('#save-notes'); if (saveNotes) saveNotes.addEventListener('click', function () { send({ type: 'notes', notes: $('#room-notes').value }); toast('Заметки отправлены'); });
