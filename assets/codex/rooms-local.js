@@ -56,7 +56,7 @@
       isOpen: !!r.isOpen, inviteCode: r.inviteCode, maxMembers: ROOM_MAX, local: true,
       members: r.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!on[m.id] }; }),
       log: (r.log || []).slice(-80), turn: r.turn || null, round: r.round || 0, combat: r.combat || [],
-      notes: r.notes || '', inventories: r.inventories || {}, characters: r.characters || {}, customMonsters: r.customMonsters || [], updatedAt: r.updatedAt || now()
+      notes: r.notes || '', location: r.location || '', inventories: r.inventories || {}, characters: r.characters || {}, customMonsters: r.customMonsters || [], updatedAt: r.updatedAt || now()
     };
   }
   function addLog(room, kind, text, by) {
@@ -247,7 +247,7 @@
               id: id, name: cleanRoomName(msg.name), system: cleanText(msg.system || 'D&D 5e', 20), gmId: me.id, gmName: me.name,
               isOpen: msg.isOpen !== false, inviteCode: invite,
               members: [{ id: me.id, name: me.name, role: 'gm' }],
-              log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, characters: {}, customMonsters: [], presence: {},
+              log: [], turn: null, round: 0, combat: [], notes: '', location: '', inventories: {}, characters: {}, customMonsters: [], presence: {},
               createdAt: now(), updatedAt: now()
             };
             room.presence[clientId] = { userId: me.id, ts: now() };
@@ -321,7 +321,7 @@
                 var chars = charactersOf(room3);
                 var heroName = cleanText(msg.heroName || cname, 40) || cname;
                 if (!chars[heroId]) {
-                  chars[heroId] = { id: heroId, name: heroName, ownerId: member.id, ownerName: member.name, cls: cleanText(msg.heroCls || '', 40), level: parseInt(msg.heroLevel, 10) || 1 };
+                  chars[heroId] = { id: heroId, name: heroName, ownerId: member.id, ownerName: member.name, cls: cleanText(msg.heroCls || '', 40), level: parseInt(msg.heroLevel, 10) || 1, maxHp: hp, ac: acVal };
                   if (!room3.inventories || typeof room3.inventories !== 'object') room3.inventories = {};
                   if (!Array.isArray(room3.inventories[heroId])) {
                     room3.inventories[heroId] = starterInventory();
@@ -333,6 +333,7 @@
                   chars[heroId].skills = window.CXRules.splitList(msg.heroSkills || '');
                   chars[heroId].spells = window.CXRules.splitList(msg.heroSpells || '');
                 }
+                chars[heroId].maxHp = hp; chars[heroId].ac = acVal;
                 ncombat.heroId = heroId; ncombat.ownerId = member.id;
               }
               room3.combat.push(ncombat);
@@ -493,6 +494,11 @@
               if (member.role !== 'gm') { out.push({ type: 'error', message: 'Только мастер может менять заметки мастера.' }); break; }
               room3.notes = String(msg.notes || '').slice(0, 4000);
               addLog(room3, 'system', me.name + ' обновляет заметки мастера.', me.name);
+            } else if (msg.type === 'set_location') {
+              if (member.role !== 'gm') { out.push({ type: 'error', message: 'Только мастер может выбирать локацию.' }); break; }
+              var locId = String(msg.location || '').trim().slice(0, 40).replace(/[^a-zA-Z0-9_-]/g, '');
+              room3.location = locId;
+              addLog(room3, 'system', me.name + (locId ? ' выбирает локацию поля боя.' : ' сбрасывает локацию поля боя.'), me.name);
             } else if (msg.type === 'kick') {
               if (member.role !== 'gm') { out.push({ type: 'error', message: 'Только мастер может исключать игроков' }); break; }
               var km = (room3.members || []).filter(function (x) { return x.id === msg.userId; })[0];

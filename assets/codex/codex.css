@@ -869,3 +869,22 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-subspell-chip { text-align: left; border-radius: 10px; padding: 5px 10px; }
 .cx-subspell-chip small { opacity: 0.75; font-weight: 600; }
 .cx-subspell-chip[aria-pressed="true"] { background: #2a1c12; color: #ffe7bb; border-color: #2a1c12; }
+
+/* Карта/локация и отряд */
+.cx-loc-select { margin-bottom: 8px; }
+.cx-loc-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+.cx-loc-desc { margin: 4px 0; font-size: 0.88rem; }
+.cx-loc-flavor { margin: 0; font-style: italic; opacity: 0.85; font-size: 0.84rem; }
+.cx-loc-meta { display: flex; gap: 6px; flex-wrap: wrap; }
+.cx-loc-map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 10px 0; padding: 10px; border-radius: 12px; background: linear-gradient(135deg, var(--loc-bg), var(--loc-wall)); border: 1px solid var(--line); }
+.cx-loc-zone { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 38px; padding: 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); border: 1px solid var(--loc-accent); color: #fff8e8; font-size: 0.72rem; font-weight: 700; line-height: 1.15; }
+.cx-loc-zone.is-entry { background: var(--loc-accent); color: #23160c; }
+.cx-loc-enemies, .cx-party-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.cx-loc-enemy, .cx-party-hero { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 250, 240, 0.5); flex-wrap: wrap; }
+.cx-loc-enemy-main, .cx-party-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cx-loc-enemy-main small, .cx-party-meta small { color: var(--ink-2); font-size: 0.8rem; }
+.cx-loc-enemy-act, .cx-party-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cx-input-sm { padding: 4px 6px; width: auto; min-width: 48px; }
+.cx-loc-actions { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.cx-party-hero { justify-content: flex-start; }
+.cx-party-hero .cx-party-right { margin-left: auto; }

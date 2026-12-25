@@ -239,7 +239,7 @@ function roomState(room, user) {
   return {
     id: room.id, name: room.name, system: room.system, gmId: room.gmId || null, gmName: room.gmName || 'Мастер',
     isOpen: !!room.isOpen, inviteCode: room.inviteCode, maxMembers: ROOM_MAX, members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: m.online }; }),
-    log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', inventories: room.inventories || {}, characters: room.characters || {}, customMonsters: room.customMonsters || [], updatedAt: room.updatedAt
+    log: room.log.slice(-80), turn: room.turn, round: room.round, combat: room.combat, notes: room.notes || '', location: room.location || '', inventories: room.inventories || {}, characters: room.characters || {}, customMonsters: room.customMonsters || [], updatedAt: room.updatedAt
   };
 }
 
@@ -352,7 +352,7 @@ function handleWs(conn, msg) {
         id: id, name: cleanRoomName(msg.name), system: cleanText(msg.system || 'D&D 5e', 20), gmId: conn.user.id, gmName: conn.user.name,
         isOpen: msg.isOpen !== false, inviteCode: crypto.randomBytes(3).toString('hex').toUpperCase(),
         members: [{ id: conn.user.id, name: conn.user.name, role: 'gm', online: false }],
-        log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, characters: {}, customMonsters: [], createdAt: now(), updatedAt: now()
+        log: [], turn: null, round: 0, combat: [], notes: '', location: '', inventories: {}, characters: {}, customMonsters: [], createdAt: now(), updatedAt: now()
       };
       rooms.set(id, room);
       joinRoom(conn, id);
@@ -409,7 +409,7 @@ function handleWs(conn, msg) {
         const hSpells = CXRules.splitList(ownHero && ownHero.spells ? ownHero.spells : (msg.heroSpells || ''));
         const hAbil = CXRules.normAbilities(ownHero && ownHero.abilities ? ownHero.abilities : (msg.heroAbilities || null));
         if (!chars[heroId]) {
-          chars[heroId] = { id: heroId, name: heroName, ownerId: ctx.member.id, ownerName: ctx.member.name, cls: cleanText(msg.heroCls || (ownHero && ownHero.cls) || '', 40), level: parseInt(msg.heroLevel, 10) || parseInt(ownHero && ownHero.level, 10) || 1 };
+          chars[heroId] = { id: heroId, name: heroName, ownerId: ctx.member.id, ownerName: ctx.member.name, cls: cleanText(msg.heroCls || (ownHero && ownHero.cls) || '', 40), level: parseInt(msg.heroLevel, 10) || parseInt(ownHero && ownHero.level, 10) || 1, maxHp: hp, ac: ac };
           if (!ctx.room.inventories || typeof ctx.room.inventories !== 'object') ctx.room.inventories = {};
           if (!Array.isArray(ctx.room.inventories[heroId])) {
             ctx.room.inventories[heroId] = starterInventory();
@@ -417,6 +417,7 @@ function handleWs(conn, msg) {
           }
         }
         chars[heroId].abilities = hAbil; chars[heroId].skills = hSkills; chars[heroId].spells = hSpells;
+        chars[heroId].maxHp = hp; chars[heroId].ac = ac;
         combatant.heroId = heroId; combatant.ownerId = ctx.member.id;
       }
       ctx.room.combat.push(combatant);
@@ -629,6 +630,15 @@ function handleWs(conn, msg) {
       if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может изменять бой.' }); return; }
       ctx.room.combat = []; ctx.room.turn = null; ctx.room.round = 0;
       addLog(ctx.room, 'system', conn.user.name + ' завершает бой.', conn.user.name);
+      broadcastRoom(ctx.room.id);
+      break;
+    }
+    case 'set_location': {
+      const ctx = ensureRoomMember(conn, conn.roomId);
+      if (ctx.member.role !== 'gm') { conn.send({ type: 'error', message: 'Только мастер может выбирать локацию.' }); return; }
+      const locId = String(msg.location || '').trim().slice(0, 40).replace(/[^a-zA-Z0-9_-]/g, '');
+      ctx.room.location = locId;
+      addLog(ctx.room, 'system', conn.user.name + (locId ? ' выбирает локацию поля боя.' : ' сбрасывает локацию поля боя.'), conn.user.name);
       broadcastRoom(ctx.room.id);
       break;
     }

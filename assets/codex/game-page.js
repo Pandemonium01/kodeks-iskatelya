@@ -680,6 +680,63 @@
       '<div class="cx-form-foot" style="grid-column:1/-1"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Сохранить</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" data-combat-cancel="1">Отмена</button></div></form></li>';
   }
 
+  function locationsCatalog() { return Array.isArray(window.CX_LOCATIONS) ? window.CX_LOCATIONS : []; }
+  function locationById(id) {
+    var list = locationsCatalog();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function locationMapHtml(loc) {
+    if (!loc) return '';
+    var pal = loc.palette || ['#2a1c12', '#8a4b24', '#ffcf7a'];
+    var zones = loc.zones || [];
+    return '<div class="cx-loc-map" style="--loc-bg:' + esc(pal[0]) + ';--loc-wall:' + esc(pal[1]) + ';--loc-accent:' + esc(pal[2]) + '">' +
+      zones.map(function (z, i) { return '<span class="cx-loc-zone' + (i === 0 ? ' is-entry' : '') + '">' + esc(z) + '</span>'; }).join('') + '</div>';
+  }
+  function locationCardHtml(room, isGm) {
+    var locs = locationsCatalog();
+    var loc = locationById(room.location || '');
+    var sel = '';
+    if (isGm) {
+      sel = '<label class="cx-field cx-loc-select"><span>Локация (карта) поля боя</span><select id="location-select"><option value="">— не выбрана —</option>' +
+        locs.map(function (l) { return '<option value="' + esc(l.id) + '"' + (loc && loc.id === l.id ? ' selected' : '') + '>' + esc(l.name) + ' · опасность ' + l.danger + '</option>'; }).join('') +
+        '</select></label>';
+    }
+    if (!loc) {
+      return '<section class="cx-paper cx-game-card" id="location-card"><h3>Карта и локация</h3>' + sel +
+        (isGm ? '<p class="cx-hint" style="margin:0">Выберите локацию — здесь появится карта и враги, которых можно добавить в бой.</p>' : '<p class="cx-hint" style="margin:0">Мастер ещё не выбрал локацию. Как только выберет — здесь появится карта и описание места.</p>') + '</section>';
+    }
+    var enemyRows = (loc.enemies || []).map(function (en, idx) {
+      var count = Math.max(1, parseInt(en.count, 10) || 1);
+      var opts = ''; for (var n = 1; n <= count; n++) opts += '<option value="' + n + '">' + n + '</option>';
+      return '<li class="cx-loc-enemy"><div class="cx-loc-enemy-main"><strong>' + esc(en.name) + '</strong> <span class="cx-pill">×' + count + ' в локации</span><small>HP ' + esc(en.hp) + ' · КД ' + esc(en.ac) + ' · иниц. ' + sgn(en.initMod || 0) + (en.note ? ' · ' + esc(en.note) : '') + '</small></div>' +
+        (isGm ? '<span class="cx-loc-enemy-act"><select class="cx-input cx-input-sm" data-enemy-count="' + idx + '" aria-label="Количество">' + opts + '</select><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" data-enemy-add="' + idx + '">В бой</button></span>' : '') + '</li>';
+    }).join('');
+    var gmAll = isGm ? '<div class="cx-loc-actions"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="add-all-enemies">Добавить всех врагов локации в бой</button></div>' : '';
+    return '<section class="cx-paper cx-game-card" id="location-card"><h3>Карта и локация <span class="cx-pill">' + esc(loc.kind) + '</span></h3>' + sel +
+      '<div class="cx-loc-head"><div><strong>' + esc(loc.name) + '</strong><p class="cx-loc-desc">' + esc(loc.desc) + '</p><p class="cx-loc-flavor">' + esc(loc.flavor || '') + '</p></div><div class="cx-loc-meta"><span class="cx-pill ' + (loc.danger >= 4 ? 'cx-pill-red' : (loc.danger >= 3 ? 'cx-pill-gold' : 'cx-pill-teal')) + '">Опасность ' + loc.danger + '</span><span class="cx-pill">' + (loc.enemies || []).length + ' групп врагов</span></div></div>' +
+      locationMapHtml(loc) +
+      '<h4 class="cx-mini-title">Враги локации</h4>' + (enemyRows ? '<ul class="cx-loc-enemies">' + enemyRows + '</ul>' : '<p class="cx-hint">В этой локации пока нет врагов.</p>') + gmAll + '</section>';
+  }
+  function partyCardHtml(room, isGm, charList, combatHeroIds) {
+    var heroes = charList || [];
+    var inFightMap = {};
+    (room.combat || []).forEach(function (c) { if (c.heroId) inFightMap[c.heroId] = c; });
+    var inFight = 0;
+    heroes.forEach(function (ch) { if (inFightMap[ch.id]) inFight++; });
+    var rows = heroes.length ? heroes.map(function (ch) {
+      var c = inFightMap[ch.id];
+      var status = c ? '<span class="cx-pill cx-pill-teal">в бою</span>' : '<span class="cx-pill">в резерве</span>';
+      var hpTxt = c ? ('HP ' + c.hp + ' / ' + c.maxHp + (c.ac ? ' · КД ' + c.ac : '')) : (ch.maxHp ? ('HP ' + ch.maxHp + (ch.ac ? ' · КД ' + ch.ac : '')) : 'HP —');
+      var btn = (isGm && !c) ? '<button type="button" class="cx-mini-btn" data-party-add="' + esc(ch.id) + '">В бой</button>' : '';
+      return '<li class="cx-party-hero"><span class="cx-hero-ava" aria-hidden="true">' + esc(String(ch.name || '?').slice(0, 1).toUpperCase()) + '</span><div class="cx-party-meta"><strong>' + esc(ch.name) + '</strong><small>' + esc(ch.cls || 'Герой') + (ch.level ? ' · ' + esc(ch.level) + ' ур.' : '') + ' · ' + (ch.ownerId === (state.me && state.me.id) ? 'мой герой' : esc(ch.ownerName || 'игрок')) + '</small><small>' + hpTxt + '</small></div><span class="cx-party-right">' + status + btn + '</span></li>';
+    }).join('') : '';
+    var reserve = heroes.length - inFight;
+    var allBtn = (isGm && reserve > 0) ? '<div class="cx-loc-actions"><button type="button" class="cx-btn cx-btn-dark cx-btn-sm" id="party-to-battle">Собрать отряд в бой (' + reserve + ')</button></div>' : '';
+    return '<section class="cx-paper cx-game-card" id="party-card"><h3>Отряд <span class="cx-pill">' + heroes.length + ' героев</span>' + (heroes.length ? ' <span class="cx-hint" style="font-weight:600">в бою: ' + inFight + ' · запас: ' + reserve + '</span>' : '') + '</h3>' +
+      (heroes.length ? '<p class="cx-hint" style="margin:0 0 6px">Отряд собирается автоматически из героев, добавленных в комнату. Мастер может вернуть героя из запаса в бой.</p><ul class="cx-party-list">' + rows + '</ul>' + allBtn
+        : '<p class="cx-hint" style="margin:0">Отряд пока пуст. Добавьте своего героя в бой (карточка «Мой герой») или создайте героя вручную — он войдёт в отряд.</p>') + '</section>';
+  }
   function actionCatalogData() {
     var c = window.CX_ACTIONS_CATALOG || {};
     var spells = Array.isArray(c.spells) ? c.spells.slice() : [];
@@ -821,6 +878,8 @@
         '<span class="cx-hero-meta"><strong>' + esc(ch.name) + '</strong><small>' + esc(ch.cls || 'Герой') + (ch.level ? ' · ' + esc(ch.level) + ' ур.' : '') + ' · ' + (ch.ownerId === meId ? 'мой герой' : esc(ch.ownerName || 'игрок')) + '</small></span>' +
         '<span class="cx-hero-right">' + (inFight ? '<span class="cx-pill cx-pill-teal">в бою</span>' : '') + '<span class="cx-pill">' + list.length + ' / ' + INV_SLOTS + '</span><span class="cx-hero-open">Открыть →</span></span></button>';
     }).join('') + '</div>') : '<p class="cx-hint" style="margin:0">Героев пока нет. Добавьте своего героя в бой — затем нажмите на него в этом списке, чтобы открыть инвентарь.</p>';
+    var locCardHtml = locationCardHtml(room, isGm);
+    var partyHtml = partyCardHtml(room, isGm, charList, combatHeroIds);
     var invModalHeroId = state.invModalHeroId && charList.some(function (c) { return c.id === state.invModalHeroId; }) ? state.invModalHeroId : null;
     if (state.invModalHeroId && !invModalHeroId) state.invModalHeroId = null;
     var invModalHtml = '';
@@ -996,7 +1055,8 @@
             (state.heroes.length ? '<div class="cx-field"><span>Выберите из сохранённых</span><select id="hero-pick">' + heroOpts + '</select></div><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="add-my-hero" ' + (availableHeroes.length ? '' : 'disabled') + '>Добавить в бой</button><a class="cx-btn cx-btn-ghost cx-btn-sm" href="characters.html">Создать героя</a></div>' : '<div class="cx-form-foot"><a class="cx-btn cx-btn-primary cx-btn-sm" href="characters.html">Создать героя</a></div>') +
             manualHeroHtml +
             '<p class="cx-hint" style="margin:8px 0 0">' + (isGm ? 'Герой появится в списке инициативы; инвентарь на 36 клеток и стартовый набор из 12 предметов создаются автоматически.' : 'В бою вы можете добавить только своего героя. Добыча с убитых монстров идёт в инвентарь героя, который нанёс последний удар.') + '</p></section>' +
-          '<section class="cx-paper cx-game-card" id="heroes-card"><h3>Герои и инвентарь <span class="cx-pill">' + charList.length + '</span></h3>' +
+          locCardHtml + partyHtml +
+            '<section class="cx-paper cx-game-card" id="heroes-card"><h3>Герои и инвентарь <span class="cx-pill">' + charList.length + '</span></h3>' +
             '<p class="cx-hint" style="margin:0 0 8px">Нажмите на героя — откроется окно инвентаря (как в Stalcraft). ' + (isGm ? 'Вы мастер: внутри можно перетаскивать предметы, выдавать и убирать их.' : 'Свой инвентарь — только просмотр; предметы выдаёт мастер.') + '</p>' + heroListHtml + '</section>' + gmInvCard +
           (isGm
             ? '<section class="cx-paper cx-game-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников; меняет только мастер</span></div></section>'
@@ -1292,6 +1352,57 @@
         toast('Монстр добавлен в бой');
       });
     });
+    var locSelect = $('#location-select');
+    if (locSelect) locSelect.addEventListener('change', function () {
+      var loc = locationById(locSelect.value);
+      send({ type: 'set_location', location: locSelect.value });
+      toast(loc ? ('Локация выбрана: ' + loc.name) : 'Локация сброшена');
+    });
+    $$('[data-enemy-add]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var loc = locationById(room.location || ''); if (!loc) return;
+        var idx = parseInt(b.getAttribute('data-enemy-add'), 10);
+        var en = (loc.enemies || [])[idx]; if (!en) return;
+        var row = b.closest ? b.closest('.cx-loc-enemy') : null;
+        var sel = row ? row.querySelector('[data-enemy-count]') : null;
+        var n = Math.max(1, Math.min(20, parseInt(sel && sel.value, 10) || 1));
+        for (var i = 0; i < n; i++) send({ type: 'combat_add', name: en.name, hp: en.hp || 10, ac: en.ac != null ? en.ac : '', initMod: en.initMod || 0, init: null });
+        toast(n > 1 ? ('В бой добавлено: ' + en.name + ' ×' + n) : ('В бой добавлен: ' + en.name));
+      });
+    });
+    var addAllEnemies = $('#add-all-enemies');
+    if (addAllEnemies) addAllEnemies.addEventListener('click', function () {
+      var loc = locationById(room.location || ''); if (!loc) return;
+      var total = 0;
+      (loc.enemies || []).forEach(function (en) {
+        var c = Math.max(1, parseInt(en.count, 10) || 1);
+        for (var i = 0; i < c; i++) { send({ type: 'combat_add', name: en.name, hp: en.hp || 10, ac: en.ac != null ? en.ac : '', initMod: en.initMod || 0, init: null }); total++; }
+      });
+      toast('В бой добавлены все враги локации: ' + total);
+    });
+    var sendPartyHero = function (ch) {
+      if (!ch) return;
+      var hp = parseInt(ch.maxHp, 10) || 10;
+      var ac = parseInt(ch.ac, 10);
+      send({ type: 'combat_add', name: ch.name + (ch.cls ? ' (' + ch.cls + ')' : ''), heroId: ch.id, heroName: ch.name, heroCls: ch.cls || '', heroLevel: ch.level || 1, heroSkills: Array.isArray(ch.skills) ? ch.skills.join(', ') : (ch.skills || ''), heroSpells: Array.isArray(ch.spells) ? ch.spells.join(', ') : (ch.spells || ''), heroAbilities: ch.abilities || null, hp: hp, ac: isFinite(ac) && ac > 0 ? ac : undefined, initMod: 0, init: null });
+    };
+    $$('[data-party-add]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ch = (room.characters || {})[b.getAttribute('data-party-add')];
+        if (!ch) return;
+        sendPartyHero(ch);
+        toast('Герой возвращён в бой');
+      });
+    });
+    var partyToBattle = $('#party-to-battle');
+    if (partyToBattle) partyToBattle.addEventListener('click', function () {
+      var cmap = room.characters || {}, inFight = {};
+      (room.combat || []).forEach(function (c) { if (c.heroId) inFight[c.heroId] = 1; });
+      var added = 0;
+      Object.keys(cmap).forEach(function (id) { var ch = cmap[id]; if (!ch || inFight[id]) return; sendPartyHero(ch); added++; });
+      toast(added ? ('Отряд собран в бой: ' + added) : 'Все герои уже в бою');
+    });
+
     var addForm = $('#combat-add-form');
     if (addForm) {
       var syncDraft = function () {

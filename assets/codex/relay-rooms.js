@@ -289,7 +289,7 @@
           var chars = charactersOf(room);
           var heroName = clean(msg.heroName || cname, 40) || cname;
           if (!chars[heroId]) {
-            chars[heroId] = { id: heroId, name: heroName, ownerId: member.id, ownerName: member.name, cls: clean(msg.heroCls || '', 40), level: parseInt(msg.heroLevel, 10) || 1 };
+            chars[heroId] = { id: heroId, name: heroName, ownerId: member.id, ownerName: member.name, cls: clean(msg.heroCls || '', 40), level: parseInt(msg.heroLevel, 10) || 1, maxHp: hp, ac: acVal };
             if (!room.inventories || typeof room.inventories !== 'object') room.inventories = {};
             if (!Array.isArray(room.inventories[heroId])) {
               room.inventories[heroId] = starterInventory();
@@ -301,6 +301,7 @@
             chars[heroId].skills = window.CXRules.splitList(msg.heroSkills || '');
             chars[heroId].spells = window.CXRules.splitList(msg.heroSpells || '');
           }
+          chars[heroId].maxHp = hp; chars[heroId].ac = acVal;
           ncombat.heroId = heroId; ncombat.ownerId = member.id;
         }
         room.combat.push(ncombat);
@@ -486,6 +487,13 @@
         }
         return;
       }
+      case 'set_location': {
+        if (member.role !== 'gm') { reply('Только мастер может выбирать локацию.'); return; }
+        var locIdRelay = String(msg.location || '').trim().slice(0, 40).replace(/[^a-zA-Z0-9_-]/g, '');
+        room.location = locIdRelay;
+        addLog('system', meName + (locIdRelay ? ' выбирает локацию поля боя.' : ' сбрасывает локацию поля боя.'), meName);
+        return;
+      }
       case 'notes': {
         if (member.role !== 'gm') { reply('Только мастер может менять заметки мастера.'); return; }
         room.notes = String(msg.notes || '').slice(0, 4000);
@@ -604,7 +612,7 @@
         isOpen: true, inviteCode: room.inviteCode, maxMembers: ROOM_MAX, relay: true,
         members: room.members.map(function (m) { return { id: m.id, name: m.name, role: m.role, online: !!m.online }; }),
         log: room.log.slice(-80), turn: room.turn || null, round: room.round || 0, combat: room.combat || [],
-        notes: room.notes || '', inventories: room.inventories || {}, characters: room.characters || {}, customMonsters: room.customMonsters || [], updatedAt: room.updatedAt || now()
+        notes: room.notes || '', location: room.location || '', inventories: room.inventories || {}, characters: room.characters || {}, customMonsters: room.customMonsters || [], updatedAt: room.updatedAt || now()
       };
     }
     function cardPayload(closed) {
@@ -731,7 +739,7 @@
           id: id, name: clean(msg.name, 40) || 'Онлайн-кампания', system: clean(msg.system || 'D&D 5e', 20),
           gmId: hostUser.id || 'gm', gmName: uname, isOpen: true, inviteCode: code6(),
           members: [{ id: hostUser.id || 'gm', name: uname, role: 'gm', online: true }],
-          log: [], turn: null, round: 0, combat: [], notes: '', inventories: {}, characters: {}, customMonsters: [], createdAt: now(), updatedAt: now()
+          log: [], turn: null, round: 0, combat: [], notes: '', location: '', inventories: {}, characters: {}, customMonsters: [], createdAt: now(), updatedAt: now()
         };
         addLog('system', uname + ' создаёт комнату «' + room.name + '» (онлайн-релей: видна всем в «Открытых комнатах»).', uname);
         pool.subscribe('room', [{ kinds: [ROOM_KIND], '#t': [RELAY_TAG_VALUE], '#r': [id], since: nowSec() - 120 }]);
