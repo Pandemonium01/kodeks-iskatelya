@@ -3,7 +3,7 @@
   var API = window.CX_API;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, editingCombatId: null, monsterEditId: null, monsterQuery: '', combatDraft: { name: '', hp: '10', ac: '', initMod: '0', init: '' }, invGive: { heroId: '', query: '', name: '', rarity: 'обычный', desc: '' }, combatAttacker: '', heroDraft: { name: '', cls: '', level: '1', hp: '10', ac: '', skills: '', spells: '' }, invModalHeroId: null, actionHeroId: null, actionTargetId: null, share: null, shareJson: '', relay: null, relayRole: '', relayStatus: '', relayRooms: [], relayWatch: null, relayWatchStatus: '', relayName: 'Онлайн-кампания', relayNote: '' };
+  var state = { ws: null, wsOpen: false, authed: false, me: API.user(), rooms: [], room: null, heroes: [], connectedOnce: false, reconnectTimer: null, reconnectAttempts: 0, wantRoom: null, addMsg: '', localMode: false, localConn: null, p2p: null, p2pRole: '', p2pOffer: null, p2pWait: '', p2pNote: '', p2pAnswer: '', p2pJoinMsg: '', p2pInvite: '', p2pPanelOpen: false, editingCombatId: null, monsterEditId: null, monsterQuery: '', combatDraft: { name: '', hp: '10', ac: '', initMod: '0', init: '' }, invGive: { heroId: '', query: '', name: '', rarity: 'обычный', desc: '' }, combatAttacker: '', heroDraft: { name: '', cls: '', level: '1', hp: '10', ac: '', skills: '', spells: '' }, invModalHeroId: null, actionHeroId: null, actionTargetId: null, actionCatalog: { source: 'spell', query: '' }, share: null, shareJson: '', relay: null, relayRole: '', relayStatus: '', relayRooms: [], relayWatch: null, relayWatchStatus: '', relayName: 'Онлайн-кампания', relayNote: '' };
   var lobby = $('#game-lobby'), roomView = $('#game-room');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -680,6 +680,40 @@
       '<div class="cx-form-foot" style="grid-column:1/-1"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Сохранить</button><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" data-combat-cancel="1">Отмена</button></div></form></li>';
   }
 
+  function actionCatalogData() {
+    var c = window.CX_ACTIONS_CATALOG || {};
+    return { spells: Array.isArray(c.spells) ? c.spells : [], skills: Array.isArray(c.skills) ? c.skills : [] };
+  }
+  function catalogResultsHtml(source, query) {
+    var R = window.CXRules;
+    if (!R) return '<p class="cx-hint" style="margin:0">Правила боя не загрузились — обновите страницу.</p>';
+    var q = String(query || '').trim().toLowerCase();
+    var terms = q.split(/\s+/).filter(Boolean);
+    function match(text) { var h = String(text || '').toLowerCase(); for (var i = 0; i < terms.length; i++) if (h.indexOf(terms[i]) < 0) return false; return true; }
+    var rows = [], total = 0, what = '';
+    if (source === 'skill') {
+      var sk = actionCatalogData().skills; what = 'навыков';
+      for (var i = 0; i < sk.length; i++) { var k = sk[i]; if (!match(k.n)) continue; total++; if (rows.length < 40) rows.push({ src: 'skill', name: k.n, rarity: '', meta: 'Навык · мод. ' + (R.ABIL_SHORT[k.a] || 'баз.'), act: 'Бросить' }); }
+    } else if (source === 'spell') {
+      var sp = actionCatalogData().spells; what = 'заклинаний';
+      for (var j = 0; j < sp.length; j++) { var s = sp[j]; if (!match(s.n)) continue; total++; if (rows.length < 40) rows.push({ src: 'spell', name: s.n, rarity: '', meta: 'Заклинание' + (s.l != null && s.l !== '' ? ' · ' + s.l + ' ур.' : '') + (s.s ? ' · ' + s.s : ''), act: 'Сотворить' }); }
+    } else {
+      var eq = equipmentCatalog(); what = 'предметов с активным действием';
+      for (var m = 0; m < eq.length; m++) {
+        var e = eq[m]; if (!e || !e.n || !match(e.n)) continue;
+        var p = R.itemProfile({ name: e.n, rarity: e.r, cat: e.c });
+        if (!p.active) continue;
+        total++;
+        if (rows.length < 40) rows.push({ src: 'catalog_item', name: e.n, rarity: e.r || 'обычный', meta: p.summary, act: p.active === 'attack' ? 'Атаковать' : (p.active === 'heal' ? 'Использовать' : 'Сотворить') });
+      }
+    }
+    if (!total) return '<p class="cx-hint" style="margin:0">Ничего не найдено — измените запрос или раздел каталога.</p>';
+    var head = '<p class="cx-hint" style="margin:0 0 4px">Найдено ' + what + ': ' + total.toLocaleString('ru-RU') + (total > 40 ? ' (показаны первые 40 — уточните запрос)' : '') + '</p>';
+    return head + rows.map(function (r) {
+      return '<button type="button" class="cx-pick-row" data-cat-pick="1" data-cat-source="' + r.src + '" data-cname="' + esc(r.name) + '" data-crarity="' + esc(r.rarity) + '"><span class="cx-pick-main"><strong>' + esc(r.name) + '</strong><small>' + esc(r.meta) + '</small></span><span class="cx-pick-act">' + r.act + '</span></button>';
+    }).join('');
+  }
+
   // ---------- Комната ----------
   function renderRoom() {
     var room = state.room; if (!room) return;
@@ -863,6 +897,7 @@
         var aSkills = Array.isArray(aHero.skills) ? aHero.skills : R0.splitList(aHero.skills || '');
         var aSpells = Array.isArray(aHero.spells) ? aHero.spells : R0.splitList(aHero.spells || '');
         var aPass = R0.heroPassives(room, actHero.heroId);
+        var ac = state.actionCatalog || (state.actionCatalog = { source: 'spell', query: '' });
         var noTarget = !actMonster;
         var actHeroOpts = actionHeroes.map(function (c) { var ch = chars[c.heroId]; return '<option value="' + esc(c.id) + '"' + (c.id === actHero.id ? ' selected' : '') + '>' + esc(ch.name || c.name) + ' · HP ' + c.hp + '/' + c.maxHp + (ch.ownerId === meId ? ' · мой герой' : (ch.ownerName ? ' · ' + esc(ch.ownerName) : '')) + '</option>'; }).join('');
         var actTargetOpts = aliveMonsters.length ? aliveMonsters.map(function (c) { return '<option value="' + esc(c.id) + '"' + (actMonster && c.id === actMonster.id ? ' selected' : '') + '>' + esc(c.name) + ' · HP ' + c.hp + '/' + c.maxHp + (c.ac ? ' · КД ' + esc(c.ac) : '') + '</option>'; }).join('') : '<option value="">Нет живых монстров</option>';
@@ -887,6 +922,11 @@
           '<div class="cx-action-group"><h4 class="cx-mini-title">Предметы <span class="cx-hint" style="font-weight:600">(пассивные бонусы и активные действия)</span></h4><ul class="cx-action-list">' + itemRows + '</ul></div>' +
           '<div class="cx-action-group"><h4 class="cx-mini-title">Навыки</h4><ul class="cx-action-list">' + skillRows + '</ul></div>' +
           '<div class="cx-action-group"><h4 class="cx-mini-title">Заклинания</h4><ul class="cx-action-list">' + spellRows + '</ul></div>' +
+          '<div class="cx-action-group" id="action-catalog"><h4 class="cx-mini-title">Полный каталог <span class="cx-hint" style="font-weight:600">(все заклинания, навыки и оружие с сайтов)</span></h4>' +
+            '<div class="cx-action-selects"><label class="cx-field"><span>Раздел</span><select id="catalog-source"><option value="spell"' + (ac.source === 'spell' ? ' selected' : '') + '>Заклинания (' + actionCatalogData().spells.length.toLocaleString('ru-RU') + ')</option><option value="skill"' + (ac.source === 'skill' ? ' selected' : '') + '>Навыки (' + actionCatalogData().skills.length + ')</option><option value="item"' + (ac.source === 'item' ? ' selected' : '') + '>Оружие и активные предметы</option></select></label>' +
+            '<label class="cx-field"><span>Поиск по каталогу</span><input type="search" id="catalog-search" placeholder="Например: огненный шар, меч, атлетика…" value="' + esc(ac.query || '') + '"></label></div>' +
+            '<div class="cx-pick-list cx-inv-search" id="catalog-results" style="max-height:240px;overflow-y:auto">' + catalogResultsHtml(ac.source, ac.query) + '</div>' +
+            '<p class="cx-hint" style="margin:4px 0 0">Любое заклинание, навык или оружие можно применить выбранным героем; для атакующих действий сначала выберите живого монстра выше.</p></div>' +
           '<p class="cx-hint" style="margin:8px 0 0">Выберите врага и нажмите кнопку: движок бросит d20 + бонусы против КД, при попадании бросит урон и уменьшит HP монстра; результат появится в журнале.</p></section>';
       }
     }
@@ -983,6 +1023,27 @@
         send(payload);
         toast('Кости брошены — результат в журнале.');
       });
+    });
+    var catalogSourceSel = $('#catalog-source');
+    if (catalogSourceSel) catalogSourceSel.addEventListener('change', function () { var ac2 = state.actionCatalog || (state.actionCatalog = { source: 'spell', query: '' }); ac2.source = catalogSourceSel.value; renderRoom(); });
+    var catalogSearch = $('#catalog-search');
+    if (catalogSearch) {
+      var catTimer = null;
+      catalogSearch.addEventListener('input', function () {
+        var ac2 = state.actionCatalog || (state.actionCatalog = { source: 'spell', query: '' });
+        ac2.query = catalogSearch.value;
+        clearTimeout(catTimer);
+        catTimer = setTimeout(function () { var res = $('#catalog-results'); if (res) res.innerHTML = catalogResultsHtml(ac2.source, ac2.query); }, 150);
+      });
+    }
+    var catalogRes = $('#catalog-results');
+    if (catalogRes) catalogRes.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-cat-pick]') : null; if (!b) return;
+      var payload = { type: 'hero_action', attacker: state.actionHeroId, source: b.getAttribute('data-cat-source'), name: b.getAttribute('data-cname'), catalog: true };
+      if (state.actionTargetId) payload.target = state.actionTargetId;
+      var cr = b.getAttribute('data-crarity'); if (cr) payload.rarity = cr;
+      send(payload);
+      toast('Кости брошены — результат в журнале.');
     });
     $$('[data-inv-drop]').forEach(function (b) { b.addEventListener('click', function () { var iu = b.getAttribute('data-inv-user') || undefined; send({ type: 'inventory_drop', id: b.getAttribute('data-inv-drop'), userId: iu }); toast(iu ? 'Предмет убран из инвентаря персонажа' : 'Предмет выброшен из инвентаря'); }); });
     $$('[data-inv-edit]').forEach(function (b) {

@@ -14,6 +14,16 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'data', 'builder-data.js'), 'utf8'), ctx);
 const items = (ctx.window.CODEX_BUILDER && ctx.window.CODEX_BUILDER.items) || [];
 
+// Обычное снаряжение из старой копии dnd-campaign.ru (assets/data/items.js).
+let legacyItems = [];
+try {
+  const lctx = { console: console, window: null };
+  lctx.window = lctx;
+  vm.createContext(lctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'assets', 'data', 'items.js'), 'utf8'), lctx);
+  legacyItems = Array.isArray(lctx.window.CLONE_ITEMS) ? lctx.window.CLONE_ITEMS : [];
+} catch (e) { console.warn('legacy items not loaded:', e.message); }
+
 const RARITIES = ['обычный', 'необычный', 'редкий', 'очень редкий', 'легендарный', 'артефакт'];
 function normRarity(r) {
   r = String(r == null ? '' : r).trim().toLowerCase();
@@ -119,6 +129,27 @@ for (const it of items) {
   if (!d) d = name + (it.en ? ' (' + clean(it.en, 80) + ')' : '') + ' — ' + t + (r ? ' (' + r + ')' : '') + '.';
   out.push({ n: name, t: t, c: cat === 'other' ? 'wondrous' : cat, r: r, d: d, s: clean(it.src, 24), hb: !!it.hb, pack: !!it.pack });
 }
+// Все обычные оружия, доспехи, щиты, инструменты, наборы и боеприпасы старой копии dnd-campaign.ru.
+let addedLegacy = 0, skippedLegacyDup = 0;
+const existingNames = {};
+out.forEach(function (x) { existingNames[x.n.toLowerCase()] = true; });
+for (const li of legacyItems) {
+  if (!li) continue;
+  const rawName = clean(String(li.Name || '').split('•')[0], 80);
+  if (!rawName) { skippedLegacyDup++; continue; }
+  const lc = rawName.toLowerCase();
+  if (existingNames[lc]) { skippedLegacyDup++; continue; }
+  let cat = 'gear', t = 'Снаряжение';
+  if (li.Weapon) { cat = 'weapon'; t = 'Оружие'; }
+  else if (li.Shield) { cat = 'armor'; t = 'Щит'; }
+  else if (li.Armor) { cat = 'armor'; t = 'Доспех'; }
+  else if (/болт|стрел|пул|снаряд/i.test(rawName)) { t = 'Боеприпасы'; }
+  else if (/инструмент|набор/i.test(rawName)) { t = 'Инструмент'; }
+  let ld = clean(li.Description, 320);
+  if (!ld) ld = rawName + ' — ' + t + ' (dnd-campaign.ru).';
+  out.push({ n: rawName, t: t, c: cat, r: 'обычный', d: ld, s: 'dnd-campaign.ru', hb: false, pack: false });
+  existingNames[lc] = true; addedLegacy++;
+}
 out.sort(function (a, b) { return a.c.localeCompare(b.c) || a.n.localeCompare(b.n, 'ru'); });
 
 const header = '/* Полный каталог снаряжения Кодекса Искателя (window.CX_EQUIPMENT): ' + out.length + ' предметов.\n' +
@@ -132,5 +163,6 @@ const byRar = {};
 out.forEach(function (x) { byRar[x.r || '(без редкости)'] = (byRar[x.r || '(без редкости)'] || 0) + 1; });
 console.log('total:', out.length, '| by category:', JSON.stringify(byCat));
 console.log('rarities:', JSON.stringify(byRar));
+console.log('legacy dnd-campaign.ru added:', addedLegacy, 'skipped dup:', skippedLegacyDup);
 console.log('skipped junk:', skippedJunk, 'dup:', skippedDup, 'replaced by basic:', skippedBasic);
 console.log('bytes:', fs.statSync(path.join(ROOT, 'data', 'equipment-catalog.js')).size);

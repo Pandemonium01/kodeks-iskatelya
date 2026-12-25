@@ -22,6 +22,17 @@
     sel: { skills: {}, spells: [], items: [] },
     sp: { q: '', cls: '', lvl: '', only: true }, it: { q: '', type: '', rar: '' }
   };
+  (function mergeEquipmentCatalog() {
+    var cat = window.CX_EQUIPMENT || []; if (!cat.length) return;
+    var have = {};
+    state.items.forEach(function (it) { have[String(it.name || '').toLowerCase()] = true; });
+    cat.forEach(function (it) {
+      var nm = String(it && it.n || '').trim(); if (!nm) return;
+      var key = nm.toLowerCase(); if (have[key]) return;
+      have[key] = true;
+      state.items.push({ name: nm, en: '', type: it.t || 'Снаряжение', rarity: it.r || 'обычный', src: it.s || '', hb: !!it.hb, pack: false, desc: it.d || '' });
+    });
+  })();
 
   function mod(v) { return Math.floor((v - 10) / 2); }
   function sgn(n) { return (n >= 0 ? '+' : '') + n; }

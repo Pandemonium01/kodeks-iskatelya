@@ -857,3 +857,5 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-action-btn { flex: 0 0 auto; white-space: nowrap; }
 @media (max-width: 520px) { .cx-action-selects { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { .cx-action-row { flex-wrap: wrap; } .cx-action-btn { width: 100%; } }
+
+#catalog-results .cx-pick-row { padding: 6px 8px; }

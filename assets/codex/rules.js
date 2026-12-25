@@ -82,7 +82,7 @@
     if (/(^|\s)щит|баклер/.test(n)) return 'shield';
     if (cat === 'armor') return 'armor';
     if (/^стрелы|^болты|стрел[аы]|болт[ыа]/.test(n)) return 'ammo';
-    if (cat === 'weapon' || /меч|клинок|кинжал|нож|топор|секир|молот|булав|палиц|дубин|копь[её]|пик[аи]|глеф|алебард|лук|арбалет|пращ|рапир|сабл|шпаг|клевец|гарпун|трезуб/.test(n)) return 'weapon';
+    if (cat === 'weapon' || /меч|клинок|кинжал|нож|топор|секир|молот|булав|палиц|дубин|копь[её]|пик[аи]|глеф|алебард|лук|арбалет|пращ|рапир|сабл|шпаг|клевец|гарпун|трезуб|дротик|сеть|мушкет|пистол|духов|бомб|сюрикен/.test(n)) return 'weapon';
     if (cat === 'wondrous' || /плащ|амулет|талисман|ожерель|перчатк|сапог|шлем|корона|диадем|мантия|чаша|кубок|сосуд|сфера|камень|кристалл|пояс/.test(n)) return 'wondrous';
     if (cat === 'gear') return 'gear';
     if (cat === 'ammo') return 'ammo';
@@ -99,7 +99,12 @@
     if (/арбалет/.test(n)) return { dice: '1d10', dmg: 4, atk: 2, ability: 'dex' };
     if (/лук/.test(n)) return { dice: /длинн/.test(n) ? '1d8' : '1d6', dmg: /длинн/.test(n) ? 4 : 3, atk: 2, ability: 'dex' };
     if (/топор/.test(n)) return { dice: '1d8', dmg: 4, atk: 2, ability: 'str' };
-    if (/молот|булав|палиц|дубин/.test(n)) return { dice: '1d8', dmg: 4, atk: 2, ability: 'str' };
+    if (/дротик|пращ/.test(n)) return { dice: '1d4', dmg: 2, atk: 2, ability: 'finesse' };
+    if (/мушкет|пистол|духов/.test(n)) return { dice: '1d10', dmg: 4, atk: 2, ability: 'dex' };
+    if (/сеть/.test(n)) return { dice: '1d4', dmg: 0, atk: 2, ability: 'dex' };
+    if (/бомб/.test(n)) return { dice: '1d6', dmg: 2, atk: 2, ability: 'dex' };
+    if (/дубин/.test(n)) return { dice: '1d4', dmg: 2, atk: 2, ability: 'str' };
+    if (/молот|булав|палиц/.test(n)) return { dice: '1d8', dmg: 4, atk: 2, ability: 'str' };
     if (/копь[её]|пик|трезуб|гарпун/.test(n)) return { dice: '1d6', dmg: 3, atk: 2, ability: 'str' };
     if (/посох/.test(n)) return { dice: '1d6', dmg: 3, atk: 2, ability: 'str' };
     if (/жезл|палочк/.test(n)) return { dice: '1d6', dmg: 3, atk: 2, ability: 'spell' };
@@ -285,16 +290,23 @@
       return out;
     }
 
-    if (msg.source === 'item') {
+    if (msg.source === 'item' || msg.source === 'catalog_item') {
       var inv = (room.inventories && Array.isArray(room.inventories[attacker.heroId])) ? room.inventories[attacker.heroId] : [];
       var item = null;
       for (var k = 0; k < inv.length; k++) if (inv[k] && inv[k].id === msg.itemId) { item = inv[k]; break; }
+      var fromCatalog = false;
+      if (!item && msg.catalog && msg.name) {
+        var cnm = clean(msg.name, 60);
+        if (!cnm) return { error: 'Не указано название предмета.' };
+        item = { name: cnm, rarity: clean(msg.rarity || 'обычный', 20) };
+        fromCatalog = true;
+      }
       if (!item) return { error: 'Предмет не найден в инвентаре героя.' };
       var p = itemProfile(item);
       if (!p.active) return { error: 'Этот предмет даёт только пассивный эффект.' };
       var label = item.name;
       if (p.active === 'heal') {
-        if (p.consumed) consumeItem(room, attacker.heroId, item.id);
+        if (p.consumed && !fromCatalog) consumeItem(room, attacker.heroId, item.id);
         resolveHeal(label, p.dice, p.flat + 0);
         return finish(null);
       }
@@ -302,7 +314,7 @@
       if (tRes.error) return tRes;
       var target = tRes.target;
       var modItem = abilityModFor(hero, abilities, p.ability);
-      if (p.consumed) consumeItem(room, attacker.heroId, item.id);
+      if (p.consumed && !fromCatalog) consumeItem(room, attacker.heroId, item.id);
       var killItem = resolveAttack(target, label, modItem + prof + (p.atk || 0) + passives.atk, p.dice, modItem + (p.dmg || 0) + passives.dmg);
       return finish(killItem);
     }
@@ -310,6 +322,7 @@
     if (msg.source === 'skill') {
       var skills = Array.isArray(hero.skills) ? hero.skills : splitList(hero.skills);
       var exactSkill = findName(skills, msg.name);
+      if (!exactSkill && msg.catalog) exactSkill = clean(msg.name, 60);
       if (!exactSkill) return { error: 'У героя нет такого навыка.' };
       var sp = skillProfile(hero, exactSkill);
       var abMod = mod(abilities[sp.ability]);
@@ -326,6 +339,7 @@
     if (msg.source === 'spell') {
       var spells = Array.isArray(hero.spells) ? hero.spells : splitList(hero.spells);
       var exactSpell = findName(spells, msg.name);
+      if (!exactSpell && msg.catalog) exactSpell = clean(msg.name, 60);
       if (!exactSpell) return { error: 'У героя нет такого заклинания.' };
       var sc = spellProfile(hero, exactSpell);
       var scMod = mod(abilities[sc.ability]);
