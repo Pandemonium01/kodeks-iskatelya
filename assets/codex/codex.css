@@ -755,3 +755,9 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .cx-custom-mons { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
 .cx-custom-monster-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 .cx-custom-monster { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255, 250, 240, 0.6); }
+
+/* Игровой стол: онлайн-релей (комнаты видны всем посетителям сайта) */
+.cx-relay-card { border-left: 4px solid #2c8f8a; }
+.cx-relay-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 4px; }
+.cx-room-row.is-relay { border-color: rgba(44, 143, 138, 0.55); background: rgba(214, 240, 238, 0.55); }
+.cx-room-row .cx-pill { vertical-align: middle; }

@@ -6,7 +6,7 @@
 <meta name="description" content="Онлайн-стол Кодекса Искателя: комнаты для игры в D&D, инициатива, броски, кубики и журнал в реальном времени.">
 <title>Игровой стол — Кодекс Искателя</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32 3 59 20 59 44 32 61 5 44 5 20' fill='%23e8b25f' stroke='%231a1410' stroke-width='3'/%3E%3Cpolygon points='32 3 46 32 32 61 18 32' fill='none' stroke='%231a1410' stroke-width='3'/%3E%3Cpath d='M32 3v58M18 32h28' stroke='%231a1410' stroke-width='3'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/codex/codex.css?v=20261232">
+<link rel="stylesheet" href="assets/codex/codex.css?v=20261234">
 </head>
 <body class="codex">
 <a class="cx-skip" href="#cx-main">Перейти к содержимому</a>
@@ -33,7 +33,7 @@
     <div class="cx-paper cx-page-head">
       <div>
         <h1>Игровой стол</h1>
-        <p>Созовите друзей в комнату: общая инициатива, броски кубиков, чат и журнал ходов обновляются у всех участников одновременно. Один из игроков становится мастером и создаёт комнату. В комнате может быть до 8 человек: мастер и 7 игроков. Друзья с других компьютеров заходят по той же ссылке, что и вы (или по публичной ссылке из блока «Пригласить друзей»), и вводят код приглашения.</p>
+        <p>Созовите друзей в комнату: общая инициатива, броски кубиков, чат и журнал ходов обновляются у всех участников одновременно. Один из игроков становится мастером и создаёт комнату. В комнате может быть до 8 человек: мастер и 7 игроков. <strong>На сайте без сервера (GitHub Pages)</strong> нажмите «Создать онлайн-комнату»: она появится в «Открытых комнатах» у всех посетителей сайта, и друзья смогут войти в неё с любого устройства и из любой сети (даже при строгом NAT). Друзья с других компьютеров также могут зайти по коду приглашения.</p>
       </div>
     </div>
     <div id="game-share"></div>
@@ -59,7 +59,7 @@
       </section>
       <section class="cx-paper cx-form-card" aria-labelledby="rooms-title">
         <h2 id="rooms-title">Открытые комнаты</h2>
-        <p class="cx-hint" style="margin:0 0 10px">Обновляются в реальном времени. Закрытые комнаты доступны только по коду приглашения от мастера.</p>
+        <p class="cx-hint" style="margin:0 0 10px">Обновляются в реальном времени: здесь видны локальные комнаты и <strong>онлайн-комнаты в интернете</strong> (с меткой «в интернете»). Закрытые комнаты доступны только по коду приглашения от мастера.</p>
         <div class="cx-room-list" id="room-list" aria-live="polite"><div class="cx-empty" style="padding:20px 8px">Подключаюсь к серверу…</div></div>
         <div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="rooms-refresh">Обновить список</button></div>
       </section>
@@ -76,10 +76,12 @@
 <div class="cx-toast" id="cx-toast" role="status" aria-live="polite"></div>
 <script src="assets/codex/api.js"></script>
 <script src="assets/codex/site.js"></script>
-<script src="data/monsters-catalog.js?v=20261232"></script>
-<script src="assets/codex/loot.js?v=20261232"></script>
-<script src="assets/codex/rooms-local.js?v=20261232"></script>
-<script src="assets/codex/p2p-rooms.js?v=20261232"></script>
-<script src="assets/codex/game-page.js?v=20261232"></script>
+<script src="data/monsters-catalog.js?v=20261234"></script>
+<script src="assets/codex/loot.js?v=20261234"></script>
+<script src="assets/codex/rooms-local.js?v=20261234"></script>
+<script src="assets/codex/p2p-rooms.js?v=20261234"></script>
+<script src="assets/codex/nostr-mini.js?v=20261234"></script>
+<script src="assets/codex/relay-rooms.js?v=20261234"></script>
+<script src="assets/codex/game-page.js?v=20261234"></script>
 </body>
 </html>
