@@ -1047,6 +1047,14 @@
         '<div><h1>' + esc(room.name) + '</h1><p>' + esc(room.system || 'D&D 5e') + ' · мастер ' + esc(room.gmName) + ' · код приглашения <span class="cx-invite-code" id="invite-code">' + esc(room.inviteCode) + '</span> <button type="button" class="cx-mini-btn" id="copy-invite">копировать</button>' + (isRelay ? ' · <strong>онлайн-стол (виден всем в «Открытых комнатах»)</strong>' : '') + '</p></div>' +
         '<div class="cx-game-topbar"><span class="cx-pill ' + wsPillClass + '" id="ws-status" title="' + wsPillTitle + '">' + wsPillText + '</span>' + (isP2PHost ? (roomFull ? '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="p2p-room-invite" disabled>Комната заполнена (' + room.members.length + '/' + maxMem + ')</button>' : '<button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="p2p-room-invite">' + (state.p2pPanelOpen ? 'Скрыть приглашение' : 'Пригласить игрока (P2P)') + '</button>') : '') + '<button type="button" class="cx-btn cx-btn-ghost cx-btn-sm" id="leave-room">Выйти из комнаты</button></div>' +
       '</div>' +
+      '<nav class="cx-room-menu" id="room-menu" aria-label="Меню игрового стола">' +
+        '<span class="cx-room-menu-label">Меню стола</span>' +
+        '<div class="cx-room-menu-scroll">' +
+          [['battle-card', 'Бой'], ['party-card', 'Отряд'], ['location-card', 'Локация'], ['heroes-card', 'Герои'], ['hero-actions-card', 'Действия'], ['dice-card', 'Кубики'], ['journal-card', 'Журнал'], ['notes-card', 'Заметки'], ['rules-card', 'Правила']].map(function (it, idx) {
+            return '<button type="button" class="cx-room-menu-btn' + (idx === 0 ? ' is-active' : '') + '" data-room-jump="' + it[0] + '"' + (idx === 0 ? ' aria-current="true"' : '') + '>' + it[1] + '</button>';
+          }).join('') +
+        '</div>' +
+      '</nav>' +
       (isP2PHost && state.p2pPanelOpen && !roomFull ? p2pRoomPanelHtml() : '') +
       '<div class="cx-game-wrap" style="margin-top:14px">' +
         '<div class="cx-game-col">' +
@@ -1059,21 +1067,21 @@
             '<section class="cx-paper cx-game-card" id="heroes-card"><h3>Герои и инвентарь <span class="cx-pill">' + charList.length + '</span></h3>' +
             '<p class="cx-hint" style="margin:0 0 8px">Нажмите на героя — откроется окно инвентаря (как в Stalcraft). ' + (isGm ? 'Вы мастер: внутри можно перетаскивать предметы, выдавать и убирать их.' : 'Свой инвентарь — только просмотр; предметы выдаёт мастер.') + '</p>' + heroListHtml + '</section>' + gmInvCard +
           (isGm
-            ? '<section class="cx-paper cx-game-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников; меняет только мастер</span></div></section>'
-            : '<section class="cx-paper cx-game-card"><h3>Заметки мастера <span class="cx-pill">только чтение</span></h3><textarea class="cx-notes-area" id="room-notes" readonly>' + esc(room.notes || '') + '</textarea><p class="cx-hint" style="margin:6px 0 0">Заметки меняет только мастер.</p></section>') +
+            ? '<section class="cx-paper cx-game-card" id="notes-card"><h3>Заметки мастера</h3><textarea class="cx-notes-area" id="room-notes" maxlength="4000" placeholder="Сюжет, тайны, подсказки…">' + esc(room.notes || '') + '</textarea><div class="cx-form-foot"><button type="button" class="cx-btn cx-btn-primary cx-btn-sm" id="save-notes">Сохранить заметки</button><span class="cx-hint">Общие для всех участников; меняет только мастер</span></div></section>'
+            : '<section class="cx-paper cx-game-card" id="notes-card"><h3>Заметки мастера <span class="cx-pill">только чтение</span></h3><textarea class="cx-notes-area" id="room-notes" readonly>' + esc(room.notes || '') + '</textarea><p class="cx-hint" style="margin:6px 0 0">Заметки меняет только мастер.</p></section>') +
         '</div>' +
         '<div class="cx-game-col cx-game-main">' +
-          '<section class="cx-paper cx-game-card"><h3>Бой и инициатива ' + (turnItem ? '<span class="cx-pill cx-pill-gold">Раунд ' + (room.round || 1) + ' · ход: ' + esc(turnItem.name) + '</span>' : '') + (isGm ? '' : ' <span class="cx-pill">только чтение</span>') + '</h3>' +
+          '<section class="cx-paper cx-game-card" id="battle-card"><h3>Бой и инициатива ' + (turnItem ? '<span class="cx-pill cx-pill-gold">Раунд ' + (room.round || 1) + ' · ход: ' + esc(turnItem.name) + '</span>' : '') + (isGm ? '' : ' <span class="cx-pill">только чтение</span>') + '</h3>' +
             '<ul class="cx-combat-list" id="combat-list">' + combatHtml + '</ul>' +
             combatTools +
           '</section>' +
           actionCardHtml +
-          '<section class="cx-paper cx-game-card"><h3>Кубики</h3><div class="cx-dice-inline" role="group" aria-label="Быстрые броски">' + [4, 6, 8, 10, 12, 20, 100].map(function (d) { return '<button type="button" data-roll="1d' + d + '">d' + d + '</button>'; }).join('') + '</div><form id="dice-form" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><input type="text" class="cx-input" id="dice-expr" placeholder="Своя формула: 2d6+3" maxlength="20" style="flex:1 1 150px;text-transform:lowercase" aria-label="Формула броска"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Бросить</button></form></section>' +
-          '<section class="cx-paper cx-game-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
+          '<section class="cx-paper cx-game-card" id="dice-card"><h3>Кубики</h3><div class="cx-dice-inline" role="group" aria-label="Быстрые броски">' + [4, 6, 8, 10, 12, 20, 100].map(function (d) { return '<button type="button" data-roll="1d' + d + '">d' + d + '</button>'; }).join('') + '</div><form id="dice-form" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><input type="text" class="cx-input" id="dice-expr" placeholder="Своя формула: 2d6+3" maxlength="20" style="flex:1 1 150px;text-transform:lowercase" aria-label="Формула броска"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Бросить</button></form></section>' +
+          '<section class="cx-paper cx-game-card" id="journal-card"><h3>Журнал</h3><div class="cx-log" id="room-log">' + logHtml + '</div><form class="cx-chat-form" id="chat-form"><input type="text" class="cx-input" name="text" maxlength="400" placeholder="Сообщение или действие героя…" autocomplete="off" aria-label="Сообщение в чат"><button type="submit" class="cx-btn cx-btn-primary cx-btn-sm">Отправить</button></form></section>' +
         '</div>' +
         '<div class="cx-game-col">' +
-          '<section class="cx-paper cx-game-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение и чат видны всем сразу. Добейте врага (последний урон) — предмет упадёт в инвентарь вашего героя (36 клеток, 9×4). Нажмите на героя в списке «Герои и инвентарь» (или на его имя в бою) — откроется окно инвентаря как в Stalcraft. Мастер выбирает монстров, создаёт своих, меняет бой и правит инвентари персонажей; игроки добавляют в бой только своих героев и видят бой и заметки в режиме чтения.</p></section>' +
-          '<section class="cx-paper cx-game-card"><h3>Быстрые правила</h3><ul class="cx-related-grid" style="grid-template-columns:1fr;list-style:none;padding:0;margin:0"><li class="cx-related-item">Атака: d20 + бонус атаки против AC<small>Например, +5 против AC 13 — успех на 8+</small></li><li class="cx-related-item">Урон: кость оружия + модификатор<small>Крит на 20 удваивает кости урона</small></li><li class="cx-related-item">Спасбросок: d20 + модификатор против СЛ<small>СЛ = 8 + мастерство + характеристика</small></li></ul></section>' +
+          '<section class="cx-paper cx-game-card" id="rules-card"><h3>Как играть</h3><p class="cx-hint" style="margin:0 0 6px">1. Мастер создаёт комнату, отправляет друзьям ссылку для входа (блок «Пригласить друзей» в лобби) и код приглашения.</p><p class="cx-hint" style="margin:0 0 6px">2. Игроки входят по коду или из списка открытых комнат.</p><p class="cx-hint" style="margin:0 0 6px">3. Добавьте героев и противников в бой, бросьте инициативу и ходите по очереди.</p><p class="cx-hint" style="margin:0">4. Кубики, урон, лечение и чат видны всем сразу. Добейте врага (последний урон) — предмет упадёт в инвентарь вашего героя (36 клеток, 9×4). Нажмите на героя в списке «Герои и инвентарь» (или на его имя в бою) — откроется окно инвентаря как в Stalcraft. Мастер выбирает монстров, создаёт своих, меняет бой и правит инвентари персонажей; игроки добавляют в бой только своих героев и видят бой и заметки в режиме чтения.</p></section>' +
+          '<section class="cx-paper cx-game-card" id="quick-rules-card"><h3>Быстрые правила</h3><ul class="cx-related-grid" style="grid-template-columns:1fr;list-style:none;padding:0;margin:0"><li class="cx-related-item">Атака: d20 + бонус атаки против AC<small>Например, +5 против AC 13 — успех на 8+</small></li><li class="cx-related-item">Урон: кость оружия + модификатор<small>Крит на 20 удваивает кости урона</small></li><li class="cx-related-item">Спасбросок: d20 + модификатор против СЛ<small>СЛ = 8 + мастерство + характеристика</small></li></ul></section>' +
         '</div>' +
       '</div>' + invModalHtml;
 
@@ -1082,6 +1090,64 @@
   }
 
   function bindRoom(room, isGm) {
+    var roomMenu = $('#room-menu');
+    if (roomMenu) {
+      var menuBtns = $$('.cx-room-menu-btn', roomMenu);
+      var collapseState = {};
+      try { collapseState = JSON.parse(localStorage.getItem('codex_room_collapse_v1') || '{}') || {}; } catch (e) {}
+      var setCollapsed = function (card, btn, collapsed) {
+        card.classList.toggle('is-collapsed', collapsed);
+        if (btn) { btn.textContent = collapsed ? 'Развернуть' : 'Свернуть'; btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true'); }
+      };
+      $$('#rules-card, #quick-rules-card, #notes-card').forEach(function (card) {
+        var head = card.querySelector('h3'); if (!head) return;
+        if (head.querySelector('[data-collapse-card]')) return;
+        var key = card.id.replace('-card', '');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cx-mini-btn cx-collapse-btn';
+        btn.setAttribute('data-collapse-card', key);
+        btn.addEventListener('click', function () {
+          var collapsed = !card.classList.contains('is-collapsed');
+          setCollapsed(card, btn, collapsed);
+          collapseState[key] = collapsed;
+          try { localStorage.setItem('codex_room_collapse_v1', JSON.stringify(collapseState)); } catch (e) {}
+        });
+        head.classList.add('cx-collapse-head');
+        head.appendChild(btn);
+        var def = (card.id === 'rules-card' || card.id === 'quick-rules-card');
+        var collapsed = Object.prototype.hasOwnProperty.call(collapseState, key) ? !!collapseState[key] : def;
+        setCollapsed(card, btn, collapsed);
+      });
+      menuBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-room-jump');
+          var target = document.getElementById(id); if (!target) return;
+          menuBtns.forEach(function (x) { x.classList.toggle('is-active', x === btn); if (x === btn) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+          if (target.classList.contains('is-collapsed')) {
+            var cb = target.querySelector('[data-collapse-card]'); if (cb) cb.click();
+          }
+          var top = target.getBoundingClientRect().top + window.pageYOffset - 128;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        });
+      });
+      var updateRoomMenu = function () {
+        var best = null, bestTop = -Infinity;
+        menuBtns.forEach(function (b) {
+          var el = document.getElementById(b.getAttribute('data-room-jump')); if (!el) return;
+          var top = el.getBoundingClientRect().top;
+          if (top <= 150 && top > bestTop) { bestTop = top; best = b; }
+        });
+        if (!best) best = menuBtns[0];
+        menuBtns.forEach(function (x) { x.classList.toggle('is-active', x === best); if (x === best) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+      };
+      if (state._roomMenuScroll) window.removeEventListener('scroll', state._roomMenuScroll);
+      state._roomMenuScroll = function () {
+        if (!document.getElementById('room-menu')) { window.removeEventListener('scroll', state._roomMenuScroll); return; }
+        updateRoomMenu();
+      };
+      window.addEventListener('scroll', state._roomMenuScroll, { passive: true });
+    }
     var p2pRoomBtn = $('#p2p-room-invite');
     if (p2pRoomBtn) p2pRoomBtn.addEventListener('click', function () {
       state.p2pPanelOpen = !state.p2pPanelOpen;
